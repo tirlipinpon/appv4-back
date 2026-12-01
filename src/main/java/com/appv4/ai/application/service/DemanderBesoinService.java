@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -59,6 +60,7 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 	@Override
 	public ReponseIa demander(String codeBesoin, List<MessageIa> messages) {
 		poserLeDepartSiVide();
+		BesoinsProjet.assurer(routes, depart);
 		RouteBesoin route = routes.trouver(codeBesoin).orElseThrow(() -> new BesoinIaException(ABSENT));
 		if (!route.actif()) {
 			throw new BesoinIaException(INACTIF);
@@ -69,13 +71,24 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 		}
 		long debut = clock.millis();
 		try {
-			CompletionIa completion = fournisseur.completer(route.modele(), messages);
+			CompletionIa completion = fournisseur.completer(route.modele(), avecConsigne(route, messages));
 			noter(route, completion.usage(), true, STATUT_OK, debut);
 			return new ReponseIa(route.fournisseur(), route.modele(), completion.texte(), completion.usage());
 		} catch (RuntimeException ex) {
 			noter(route, null, false, STATUT_ERREUR, debut);
 			throw ex;
 		}
+	}
+
+	private static List<MessageIa> avecConsigne(RouteBesoin route, List<MessageIa> messages) {
+		String consigne = route.consigne() == null ? "" : route.consigne().trim();
+		if (consigne.isEmpty()) {
+			return messages;
+		}
+		List<MessageIa> envoi = new ArrayList<>();
+		envoi.add(new MessageIa("system", consigne));
+		envoi.addAll(messages);
+		return envoi;
 	}
 
 	private void noter(RouteBesoin route, UsageIa usageIa, boolean signale, String statut, long debut) {

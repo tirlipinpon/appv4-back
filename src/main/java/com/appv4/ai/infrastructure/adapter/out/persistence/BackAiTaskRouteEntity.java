@@ -31,22 +31,28 @@ public class BackAiTaskRouteEntity {
 	@Column(nullable = false)
 	private boolean active = true;
 
+	@Column(nullable = false, columnDefinition = "text")
+	private String consigne = "";
+
 	protected BackAiTaskRouteEntity() {
 	}
 
-	public BackAiTaskRouteEntity(String code, String label, String provider, String model, boolean active) {
+	public BackAiTaskRouteEntity(
+			String code, String label, String provider, String model, boolean active, String consigne) {
 		this.code = code;
 		this.label = label;
 		this.provider = provider;
 		this.model = model;
 		this.active = active;
+		this.consigne = consigne == null ? "" : consigne;
 	}
 
-	public void replace(String label, String provider, String model, boolean active) {
+	public void replace(String label, String provider, String model, boolean active, String consigne) {
 		this.label = label;
 		this.provider = provider;
 		this.model = model;
 		this.active = active;
+		this.consigne = consigne == null ? "" : consigne;
 	}
 
 	public String getCode() {
@@ -67,5 +73,9 @@ public class BackAiTaskRouteEntity {
 
 	public boolean isActive() {
 		return active;
+	}
+
+	public String getConsigne() {
+		return consigne;
 	}
 }

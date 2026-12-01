@@ -12,8 +12,11 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -30,9 +33,12 @@ import com.appv4.auth.application.port.in.MenerProjetUseCase.Pack;
 import com.appv4.auth.application.port.in.MenerProjetUseCase.ProjetVue;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
+import com.appv4.auth.application.port.out.ChildProgressPort;
 import com.appv4.auth.application.port.out.ChildSessionTokenPort;
 import com.appv4.auth.application.port.out.ProjetFichePort;
 import com.appv4.auth.application.port.out.ProjetFichePort.Fiche;
+import com.appv4.auth.application.port.out.ProjetImagePort;
+import com.appv4.auth.application.port.out.ProjetMessagePort;
 import com.appv4.auth.application.port.out.ProjetSessionPort;
 import com.appv4.auth.application.port.out.ProjetSessionPort.Session;
 
@@ -55,6 +61,15 @@ class MenerProjetServiceTest {
 			RESUME: Un jeu dans un parc.
 			IMAGE: non""";
 
+	private static final String PAQUET_IMAGE = """
+			IDEE: Un jeu
+			CHOIX: Dans un parc
+			RESUME: Un jeu dans un parc.
+			IMAGE: oui
+			PROPOSITION: Je peux dessiner ton jeu.""";
+
+	private static final String WEBP_B64 = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=";
+
 	private final ProjetOffreUseCase offre = mock(ProjetOffreUseCase.class);
 
 	private final ChildSessionTokenPort tokens = mock(ChildSessionTokenPort.class);
@@ -63,16 +78,23 @@ class MenerProjetServiceTest {
 
 	private final DemanderBesoinUseCase guide = mock(DemanderBesoinUseCase.class);
 
+	private final ChildProgressPort progress = mock(ChildProgressPort.class);
+
 	private final MemorySessions sessions = new MemorySessions();
+
+	private final MemoryImages images = new MemoryImages();
+
+	private final MemoryMessages messages = new MemoryMessages();
 
 	private MenerProjetService service;
 
 	@BeforeEach
 	void enfantDeNeufAnsAvecOffre() {
-		service = new MenerProjetService(offre, tokens, fiches, sessions, guide);
+		service = new MenerProjetService(offre, tokens, fiches, sessions, guide, progress, images, messages);
 		when(tokens.read("jeton")).thenReturn(Optional.of(new ChildSessionTokenPort.ChildSession(7L)));
 		when(offre.lireEnfant("jeton")).thenReturn(new ProjetLecture(true, true));
 		when(fiches.find(7L)).thenReturn(Optional.of(fiche(9)));
+		when(progress.findByChildId(7L)).thenReturn(Optional.empty());
 		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
 			List<MessageIa> messages = invocation.getArgument(1);
 			String system = messages.get(0).texte();
@@ -88,6 +110,8 @@ class MenerProjetServiceTest {
 			}
 			return new ReponseIa("openai", "m", QUESTION, null);
 		});
+		when(guide.demander(eq("project-image"), any()))
+				.thenReturn(new ReponseIa("openai", "m", "IMAGE: " + WEBP_B64, null));
 	}
 
 	@Test
@@ -250,6 +274,7 @@ class MenerProjetServiceTest {
 		assertThat(clos.closed().get(0).state()).isEqualTo("lasse");
 		assertThat(clos.closed().get(0).pack()).isEqualTo(
 				new Pack("Un jeu", List.of("Dans un parc"), "Un jeu dans un parc.", false, ""));
+		assertThat(clos.closed().get(0).images()).isEmpty();
 		assertThat(sessions.findOpen(7L)).isEmpty();
 	}
 
@@ -421,6 +446,105 @@ class MenerProjetServiceTest {
 		assertThat(sessions.of(7L).state()).isEqualTo("ouvert");
 	}
 
+	@Test
+	void imageOuiProposeSansAppelerLeModeleImage() {
+		paquetAvecImage();
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+
+		Ouvert image = service.repondre("jeton", "valider").open();
+
+		assertThat(image.step()).isEqualTo("image");
+		assertThat(image.question()).isEqualTo("Je peux dessiner ton jeu.");
+		assertThat(image.attendu()).isEqualTo("creer-passer");
+		verify(guide, never()).demander(eq("project-image"), any());
+	}
+
+	@Test
+	void creerGardeUnWebpEtPasserFinitSansOctet() {
+		paquetAvecImage();
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+
+		ProjetVue fini = service.repondre("jeton", "creer");
+		assertThat(fini.open()).isNull();
+		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
+		assertThat(fini.closed().get(0).images()).containsExactly(WEBP_B64);
+		verify(guide).demander(eq("project-image"), any());
+
+		sessions.clear();
+		images.clear();
+		messages.clear();
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+		ProjetVue passe = service.repondre("jeton", "passer");
+		assertThat(passe.closed().get(0).images()).isEmpty();
+		verify(guide, times(1)).demander(eq("project-image"), any());
+	}
+
+	@Test
+	void unRefusGardeLeMessageSansBaisserLeQuota() {
+		paquetAvecImage();
+		when(guide.demander(eq("project-image"), any()))
+				.thenReturn(new ReponseIa("openai", "m", "REFUS: Trop bizarre.", null));
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+
+		Ouvert reste = service.repondre("jeton", "creer").open();
+
+		assertThat(reste.step()).isEqualTo("image");
+		assertThat(reste.messages()).containsExactly("Trop bizarre.");
+		assertThat(images.count(reste.id())).isZero();
+	}
+
+	@Test
+	void sansQuotaLaPropositionNApparaitPas() {
+		paquetAvecImage();
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		long id = sessions.of(7L).id();
+		images.save(id, Base64.getDecoder().decode(WEBP_B64));
+
+		Ouvert resume = service.repondre("jeton", "valider").open();
+
+		assertThat(resume.step()).isEqualTo("resume");
+		assertThat(resume.notice()).isEqualTo(MenerProjetService.QUOTA_MESSAGE);
+		verify(guide, never()).demander(eq("project-image"), any());
+	}
+
+	@Test
+	void xpCinquanteAutoriseUneDeuxiemeImage() {
+		paquetAvecImage();
+		when(progress.findByChildId(7L)).thenReturn(Optional.of(
+				new ChildProgressPort.StoredProgress(7L, 50, 0, null, null, "0000000")));
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		long id = sessions.of(7L).id();
+		images.save(id, Base64.getDecoder().decode(WEBP_B64));
+
+		Ouvert image = service.repondre("jeton", "valider").open();
+
+		assertThat(image.step()).isEqualTo("image");
+		assertThat(image.notice()).isNull();
+	}
+
+	private void paquetAvecImage() {
+		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
+			List<MessageIa> messages = invocation.getArgument(1);
+			String system = messages.get(0).texte();
+			if (system.contains("resume")) {
+				return new ReponseIa("openai", "m", PAQUET_IMAGE, null);
+			}
+			if (system.contains("reformulation")) {
+				return new ReponseIa("openai", "m", REFORMULE, null);
+			}
+			return new ReponseIa("openai", "m", QUESTION, null);
+		});
+	}
+
 	private void ouvrirLesChoix() {
 		service.creer("jeton");
 		service.repondre("jeton", "Je veux un jeu.");
@@ -480,6 +604,54 @@ class MenerProjetServiceTest {
 					.filter(session -> session.childId() == childId)
 					.reduce((first, second) -> second)
 					.orElseThrow();
+		}
+
+		void clear() {
+			rows.clear();
+			next = 1;
+		}
+	}
+
+	private static final class MemoryImages implements ProjetImagePort {
+
+		private final Map<Long, List<byte[]>> rows = new HashMap<>();
+
+		@Override
+		public int count(long projectId) {
+			return rows.getOrDefault(projectId, List.of()).size();
+		}
+
+		@Override
+		public void save(long projectId, byte[] webp) {
+			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(webp);
+		}
+
+		@Override
+		public List<byte[]> list(long projectId) {
+			return List.copyOf(rows.getOrDefault(projectId, List.of()));
+		}
+
+		void clear() {
+			rows.clear();
+		}
+	}
+
+	private static final class MemoryMessages implements ProjetMessagePort {
+
+		private final Map<Long, List<String>> rows = new HashMap<>();
+
+		@Override
+		public void add(long projectId, String role, String body) {
+			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(body);
+		}
+
+		@Override
+		public List<String> bodies(long projectId) {
+			return List.copyOf(rows.getOrDefault(projectId, List.of()));
+		}
+
+		void clear() {
+			rows.clear();
 		}
 	}
 }

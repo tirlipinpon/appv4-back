@@ -1,6 +1,7 @@
 package com.appv4.auth.application.service;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 import org.springframework.transaction.annotation.Transactional;
@@ -14,20 +15,24 @@ import com.appv4.auth.application.exception.AuthErrorCode;
 import com.appv4.auth.application.port.in.MenerProjetUseCase;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
+import com.appv4.auth.application.port.out.ChildProgressPort;
 import com.appv4.auth.application.port.out.ChildSessionTokenPort;
 import com.appv4.auth.application.port.out.ProjetFichePort;
 import com.appv4.auth.application.port.out.ProjetFichePort.Fiche;
+import com.appv4.auth.application.port.out.ProjetImagePort;
+import com.appv4.auth.application.port.out.ProjetMessagePort;
 import com.appv4.auth.application.port.out.ProjetSessionPort;
 import com.appv4.auth.application.port.out.ProjetSessionPort.Session;
+import com.appv4.auth.application.service.EnveloppeProjet.ImageLu;
 import com.appv4.auth.application.service.EnveloppeProjet.Lu;
 import com.appv4.auth.application.service.EnveloppeProjet.Paquet;
 
 /**
- * Mène le fil jusqu'au résumé (BACK-85, BACK-86).
+ * Mène le fil jusqu'à l'image (BACK-85, BACK-86, BACK-87).
  *
- * <p><b>Business :</b> créer ne demande pas au modèle. Valider les choix garde le paquet. Terminer passe en fini.
- * <p><b>Technique :</b> le guide est le besoin {@code project-dialogue}. Une enveloppe cassée ne change pas l'étape.
- * <p><b>Métier / flow :</b> offre → idée → vérification → choix → résumé. L'image vient après.
+ * <p><b>Business :</b> l'image n'arrive qu'après le résumé, et seulement s'il reste du quota.
+ * <p><b>Technique :</b> {@code project-dialogue} puis {@code project-image}. Une enveloppe cassée ne change pas l'étape.
+ * <p><b>Métier / flow :</b> offre → idée → choix → résumé → image éventuelle.
  */
 public class MenerProjetService implements MenerProjetUseCase {
 
@@ -40,6 +45,8 @@ public class MenerProjetService implements MenerProjetUseCase {
 
 	public static final String QUESTION_INTERET = "Veux-tu fermer ce projet, car tu ne sembles plus intéressé ?";
 
+	public static final String QUOTA_MESSAGE = "Tu as utilisé les images de ce projet.";
+
 	public static final String PAS_D_OFFRE = "Pas d'offre.";
 
 	public static final String DEJA_OUVERT = "Un Projet est déjà ouvert.";
@@ -50,11 +57,17 @@ public class MenerProjetService implements MenerProjetUseCase {
 
 	static final String BESOIN = "project-dialogue";
 
+	static final String BESOIN_IMAGE = "project-image";
+
 	static final String GESTE_VALIDER = "valider";
 
 	static final String GESTE_TERMINER = "terminer";
 
 	static final String GESTE_REVENIR = "revenir";
+
+	static final String GESTE_CREER = "creer";
+
+	static final String GESTE_PASSER = "passer";
 
 	private final ProjetOffreUseCase offre;
 
@@ -66,17 +79,29 @@ public class MenerProjetService implements MenerProjetUseCase {
 
 	private final DemanderBesoinUseCase guide;
 
+	private final ChildProgressPort progress;
+
+	private final ProjetImagePort images;
+
+	private final ProjetMessagePort messages;
+
 	public MenerProjetService(
 			ProjetOffreUseCase offre,
 			ChildSessionTokenPort tokens,
 			ProjetFichePort fiches,
 			ProjetSessionPort sessions,
-			DemanderBesoinUseCase guide) {
+			DemanderBesoinUseCase guide,
+			ChildProgressPort progress,
+			ProjetImagePort images,
+			ProjetMessagePort messages) {
 		this.offre = offre;
 		this.tokens = tokens;
 		this.fiches = fiches;
 		this.sessions = sessions;
 		this.guide = guide;
+		this.progress = progress;
+		this.images = images;
+		this.messages = messages;
 	}
 
 	@Override
@@ -126,6 +151,7 @@ public class MenerProjetService implements MenerProjetUseCase {
 			case "verif" -> verif(session, fiche, trimmed);
 			case "choix" -> choix(session, fiche, trimmed);
 			case "resume" -> resume(session, fiche, trimmed);
+			case "image" -> image(session, fiche, trimmed);
 			case "interet" -> interet(session, fiche, trimmed);
 			default -> {
 			}
@@ -248,7 +274,7 @@ public class MenerProjetService implements MenerProjetUseCase {
 
 	private void resume(Session session, Fiche fiche, String text) {
 		String normalise = EnveloppeProjet.normalise(text);
-		if (GESTE_TERMINER.equals(normalise)) {
+		if (GESTE_TERMINER.equals(normalise) || GESTE_PASSER.equals(normalise)) {
 			terminer(session, "fini");
 			return;
 		}
@@ -273,6 +299,37 @@ public class MenerProjetService implements MenerProjetUseCase {
 		session.packResume("");
 		session.packImage(false);
 		session.packProposition("");
+	}
+
+	private void image(Session session, Fiche fiche, String text) {
+		String normalise = EnveloppeProjet.normalise(text);
+		if (GESTE_PASSER.equals(normalise) || GESTE_TERMINER.equals(normalise)) {
+			terminer(session, "fini");
+			return;
+		}
+		if (!GESTE_CREER.equals(normalise)) {
+			return;
+		}
+		if (images.count(session.id()) >= quota(session.childId())) {
+			session.step("resume");
+			session.question(session.packResume());
+			session.attendu("terminer-revenir");
+			return;
+		}
+		ImageLu lu = appelerImage(fiche, session);
+		if (lu == null) {
+			return;
+		}
+		if (lu.refus() != null) {
+			messages.add(session.id(), "assistant", lu.refus());
+			return;
+		}
+		var webp = WebpProjet.accepter(lu.imageBase64());
+		if (webp.isEmpty()) {
+			return;
+		}
+		images.save(session.id(), webp.get());
+		terminer(session, "fini");
 	}
 
 	private void interet(Session session, Fiche fiche, String text) {
@@ -305,6 +362,14 @@ public class MenerProjetService implements MenerProjetUseCase {
 		session.noProgress(0);
 		if (lasse) {
 			terminer(session, "lasse");
+			return;
+		}
+		if (paquet.image() && images.count(session.id()) < quota(session.childId())) {
+			session.step("image");
+			session.question(paquet.proposition());
+			session.attendu("creer-passer");
+			session.options(List.of());
+			session.autre(false);
 			return;
 		}
 		session.step("resume");
@@ -385,23 +450,41 @@ public class MenerProjetService implements MenerProjetUseCase {
 	}
 
 	private Lu appelerQuestion(Fiche fiche, String etape, List<MessageIa> fil) {
-		return EnveloppeProjet.lire(appeler(fiche, etape, fil)).orElse(null);
+		return EnveloppeProjet.lire(appeler(BESOIN, fiche.age(), etape, fil)).orElse(null);
 	}
 
 	private Paquet appelerPaquet(Fiche fiche, List<MessageIa> fil) {
-		return EnveloppeProjet.paquet(appeler(fiche, "resume", fil)).orElse(null);
+		return EnveloppeProjet.paquet(appeler(BESOIN, fiche.age(), "resume", fil)).orElse(null);
 	}
 
-	private String appeler(Fiche fiche, String etape, List<MessageIa> fil) {
+	private ImageLu appelerImage(Fiche fiche, Session session) {
+		List<MessageIa> fil = new ArrayList<>();
+		fil.add(new MessageIa("user", session.packIdea().isEmpty() ? session.idea() : session.packIdea()));
+		for (String choice : session.packChoices().isEmpty() ? session.choices() : session.packChoices()) {
+			fil.add(new MessageIa("user", choice));
+		}
+		try {
+			return EnveloppeProjet.image(appeler(BESOIN_IMAGE, fiche.age(), "image", fil)).orElse(null);
+		} catch (AuthDomainException ex) {
+			return null;
+		}
+	}
+
+	private String appeler(String besoin, int age, String etape, List<MessageIa> fil) {
 		List<MessageIa> messages = new ArrayList<>();
-		messages.add(new MessageIa("system", "AGE: " + fiche.age() + "\nETAPE: " + etape));
+		messages.add(new MessageIa("system", "AGE: " + age + "\nETAPE: " + etape));
 		messages.addAll(fil);
 		try {
-			ReponseIa reponse = guide.demander(BESOIN, messages);
+			ReponseIa reponse = guide.demander(besoin, messages);
 			return reponse.texte();
 		} catch (BesoinIaException ex) {
 			throw new AuthDomainException(AuthErrorCode.BAD_REQUEST, ex.getMessage());
 		}
+	}
+
+	private int quota(long childId) {
+		int xp = progress.findByChildId(childId).map(ChildProgressPort.StoredProgress::xpTotal).orElse(0);
+		return 1 + xp / 50;
 	}
 
 	private static List<MessageIa> fil(Session session, String text) {
@@ -432,7 +515,8 @@ public class MenerProjetService implements MenerProjetUseCase {
 				&& !QUESTION_CONFIRM.equals(question)
 				&& !QUESTION_PRECISER.equals(question)
 				&& !QUESTION_INTERET.equals(question)
-				&& !"resume".equals(session.step());
+				&& !"resume".equals(session.step())
+				&& !"image".equals(session.step());
 	}
 
 	private static boolean dernierDifferent(List<MessageIa> messages, String text) {
@@ -467,13 +551,31 @@ public class MenerProjetService implements MenerProjetUseCase {
 					open.attendu(),
 					List.copyOf(open.options()),
 					List.copyOf(open.choices()),
-					pack(open));
+					pack(open),
+					notice(open),
+					encode(images.list(open.id())),
+					List.copyOf(messages.bodies(open.id())));
 		}
 		List<Clos> clos = closed.stream()
-				.map(session -> new Clos(session.id(), session.state(), pack(session)))
+				.map(session -> new Clos(
+						session.id(),
+						session.state(),
+						pack(session),
+						encode(images.list(session.id())),
+						List.copyOf(messages.bodies(session.id()))))
 				.toList();
 		boolean offer = ouvert == null && lecture.offer();
 		return new ProjetVue(true, offer, ouvert, clos);
+	}
+
+	private String notice(Session session) {
+		if (!"resume".equals(session.step()) || !session.packImage()) {
+			return null;
+		}
+		if (images.count(session.id()) < quota(session.childId())) {
+			return null;
+		}
+		return QUOTA_MESSAGE;
 	}
 
 	private static Pack pack(Session session) {
@@ -486,6 +588,10 @@ public class MenerProjetService implements MenerProjetUseCase {
 				session.packResume(),
 				session.packImage(),
 				session.packProposition());
+	}
+
+	private static List<String> encode(List<byte[]> raw) {
+		return raw.stream().map(bytes -> Base64.getEncoder().encodeToString(bytes)).toList();
 	}
 
 	private long childId(String rawToken) {

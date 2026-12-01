@@ -16,7 +16,49 @@ final class EnveloppeProjet {
 	record Lu(String texte, String marque, String attendu, List<String> choix, boolean autre) {
 	}
 
+	record Paquet(String idee, List<String> choix, String resume, boolean image, String proposition) {
+	}
+
 	private EnveloppeProjet() {
+	}
+
+	static Optional<Paquet> paquet(String brut) {
+		if (brut == null || brut.isBlank()) {
+			return Optional.empty();
+		}
+		String idee = null;
+		String choix = null;
+		String resume = null;
+		String image = null;
+		String proposition = null;
+		for (String line : brut.split("\\R")) {
+			if (line.startsWith("IDEE:")) {
+				idee = line.substring("IDEE:".length()).trim();
+			} else if (line.startsWith("CHOIX:")) {
+				choix = line.substring("CHOIX:".length()).trim();
+			} else if (line.startsWith("RESUME:")) {
+				resume = line.substring("RESUME:".length()).trim();
+			} else if (line.startsWith("IMAGE:")) {
+				image = line.substring("IMAGE:".length()).trim();
+			} else if (line.startsWith("PROPOSITION:")) {
+				proposition = line.substring("PROPOSITION:".length()).trim();
+			}
+		}
+		if (idee == null || idee.isEmpty()
+				|| choix == null || choix.isEmpty()
+				|| resume == null || resume.isEmpty()
+				|| image == null) {
+			return Optional.empty();
+		}
+		boolean veutImage = "oui".equalsIgnoreCase(image);
+		if (!veutImage && !"non".equalsIgnoreCase(image)) {
+			return Optional.empty();
+		}
+		String prop = proposition == null ? "" : proposition;
+		if (veutImage && prop.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(new Paquet(idee, choix(choix), resume, veutImage, prop));
 	}
 
 	static Optional<Lu> lire(String brut) {

@@ -1,5 +1,6 @@
 package com.appv4.auth.infrastructure.adapter.out.persistence;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.context.annotation.Profile;
@@ -15,6 +16,11 @@ public class ProjetSessionTestAdapter implements ProjetSessionPort {
 	@Override
 	public Optional<Session> findOpen(long childId) {
 		return Optional.empty();
+	}
+
+	@Override
+	public List<Session> findClosed(long childId) {
+		return List.of();
 	}
 
 	@Override

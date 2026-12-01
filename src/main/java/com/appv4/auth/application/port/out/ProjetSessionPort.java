@@ -15,6 +15,8 @@ public interface ProjetSessionPort {
 
 	Optional<Session> findOpen(long childId);
 
+	List<Session> findClosed(long childId);
+
 	Session create(long childId, String question);
 
 	void save(Session session);
@@ -40,6 +42,12 @@ public interface ProjetSessionPort {
 		private int noProgress;
 		private int verifRepeats;
 		private int choixRepeats;
+		private int resumeRepeats;
+		private String packIdea = "";
+		private List<String> packChoices = new ArrayList<>();
+		private String packResume = "";
+		private boolean packImage;
+		private String packProposition = "";
 
 		public Session(long id, long childId, String state, String step, String question, String attendu) {
 			this.id = id;
@@ -204,6 +212,60 @@ public interface ProjetSessionPort {
 
 		public void choixRepeats(int choixRepeats) {
 			this.choixRepeats = choixRepeats;
+		}
+
+		public int resumeRepeats() {
+			return resumeRepeats;
+		}
+
+		public void resumeRepeats(int resumeRepeats) {
+			this.resumeRepeats = resumeRepeats;
+		}
+
+		public String packIdea() {
+			return packIdea;
+		}
+
+		public void packIdea(String packIdea) {
+			this.packIdea = packIdea;
+		}
+
+		public List<String> packChoices() {
+			return packChoices;
+		}
+
+		public void packChoices(List<String> packChoices) {
+			this.packChoices = packChoices;
+		}
+
+		public String packResume() {
+			return packResume;
+		}
+
+		public void packResume(String packResume) {
+			this.packResume = packResume;
+		}
+
+		public boolean packImage() {
+			return packImage;
+		}
+
+		public void packImage(boolean packImage) {
+			this.packImage = packImage;
+		}
+
+		public String packProposition() {
+			return packProposition;
+		}
+
+		public void packProposition(String packProposition) {
+			this.packProposition = packProposition;
+		}
+
+		public boolean hasPack() {
+			return packIdea != null && !packIdea.isEmpty()
+					&& packResume != null && !packResume.isEmpty()
+					&& packChoices != null && !packChoices.isEmpty();
 		}
 	}
 }

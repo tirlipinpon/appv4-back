@@ -205,6 +205,27 @@ class DemanderBesoinServiceTest {
 				new CumulJour(LocalDate.of(2026, 11, 24), "question-draft", "A", "M1", 1, 0));
 	}
 
+	@Test
+	void uneConsigneVideLaisseLesMessagesTelsQuels() {
+		routes.enregistrer(route("question-draft", "A", "M1", true));
+
+		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
+
+		assertThat(fournisseurA.messages).containsExactly(List.of(new MessageIa("user", "bonjour")));
+	}
+
+	@Test
+	void laConsignePartEnPremierEtNEstPasStockeeDansLAppel() {
+		routes.enregistrer(new RouteBesoin("question-draft", "question-draft", "A", "M1", true, "Aide l'enfant."));
+
+		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
+
+		assertThat(fournisseurA.messages).containsExactly(List.of(
+				new MessageIa("system", "Aide l'enfant."),
+				new MessageIa("user", "bonjour")));
+		assertThat(usage.appels()).hasSize(1);
+	}
+
 	private DemanderBesoinService service(List<RouteBesoin> depart, Clock clock) {
 		return new DemanderBesoinService(routes, List.of(fournisseurA, fournisseurB), depart, usage, clock);
 	}
@@ -235,6 +256,7 @@ class DemanderBesoinServiceTest {
 	private static final class StubFournisseur implements FournisseurIaPort {
 		private final String code;
 		private final List<String> modeles = new ArrayList<>();
+		private final List<List<MessageIa>> messages = new ArrayList<>();
 		private UsageIa usage;
 		private RuntimeException echec;
 
@@ -250,6 +272,7 @@ class DemanderBesoinServiceTest {
 		@Override
 		public CompletionIa completer(String modele, List<MessageIa> messages) {
 			modeles.add(modele);
+			this.messages.add(List.copyOf(messages));
 			if (echec != null) {
 				throw echec;
 			}

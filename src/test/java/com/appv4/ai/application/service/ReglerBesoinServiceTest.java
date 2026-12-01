@@ -65,7 +65,21 @@ class ReglerBesoinServiceTest {
 		LectureBesoins lu = service.lire(1L);
 
 		assertThat(lu.besoins()).containsExactly(
-				new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true));
+				new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true),
+				new RouteBesoin(
+						"project-dialogue",
+						"Guider un projet",
+						"openai",
+						"depart",
+						true,
+						com.appv4.ai.application.ConsigneProjet.DIALOGUE),
+				new RouteBesoin(
+						"project-image",
+						"Illustrer un projet",
+						"openai",
+						"depart",
+						true,
+						com.appv4.ai.application.ConsigneProjet.IMAGE));
 		assertThat(lu.fournisseurs()).containsExactly("openai");
 	}
 
@@ -92,6 +106,47 @@ class ReglerBesoinServiceTest {
 		assertThat(historique.tous().get(0).ancienModele()).isEmpty();
 		assertThat(historique.tous().get(0).nouveauModele()).isEqualTo("depart");
 		verify(openai, never()).completer(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+	}
+
+	@Test
+	void enregistrerLaConsigneLaRenvoieEtGardeLeModele() {
+		service.lire(1L);
+
+		RouteBesoin suivi = service.enregistrerConsigne(1L, "question-draft", "  Aide l'enfant.  ");
+
+		assertThat(suivi.consigne()).isEqualTo("Aide l'enfant.");
+		assertThat(suivi.modele()).isEqualTo("depart");
+		assertThat(service.lire(1L).besoins())
+				.filteredOn(route -> route.code().equals("question-draft"))
+				.extracting(RouteBesoin::consigne)
+				.containsExactly("Aide l'enfant.");
+	}
+
+	@Test
+	void uneConsigneVideOuUnParentNeChangentPasLeTexte() {
+		service.lire(1L);
+		service.enregistrerConsigne(1L, "question-draft", "Aide l'enfant.");
+		when(roles.hasAdminRole(2L)).thenReturn(false);
+
+		assertThat(service.enregistrerConsigne(1L, "question-draft", "   ").consigne()).isEmpty();
+		assertThatThrownBy(() -> service.enregistrerConsigne(2L, "question-draft", "Autre"))
+				.isInstanceOf(BesoinIaException.class)
+				.hasMessage(ReglerBesoinService.INTERDIT);
+		assertThat(service.lire(1L).besoins())
+				.filteredOn(route -> route.code().equals("question-draft"))
+				.extracting(RouteBesoin::consigne)
+				.containsExactly("");
+	}
+
+	@Test
+	void changerLeModeleGardeLaConsigne() {
+		service.lire(1L);
+		service.enregistrerConsigne(1L, "question-draft", "Aide l'enfant.");
+
+		RouteBesoin suivi = service.changer(1L, "question-draft", "openai", "mini");
+
+		assertThat(suivi.modele()).isEqualTo("mini");
+		assertThat(suivi.consigne()).isEqualTo("Aide l'enfant.");
 	}
 
 	@Test

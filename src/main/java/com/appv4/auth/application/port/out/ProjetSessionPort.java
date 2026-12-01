@@ -15,6 +15,8 @@ public interface ProjetSessionPort {
 
 	Optional<Session> findOpen(long childId);
 
+	Optional<Session> findById(long projectId);
+
 	List<Session> findClosed(long childId);
 
 	Session create(long childId, String question);
@@ -48,6 +50,8 @@ public interface ProjetSessionPort {
 		private String packResume = "";
 		private boolean packImage;
 		private String packProposition = "";
+		private String stopPhrase = "";
+		private boolean validated;
 
 		public Session(long id, long childId, String state, String step, String question, String attendu) {
 			this.id = id;
@@ -266,6 +270,22 @@ public interface ProjetSessionPort {
 			return packIdea != null && !packIdea.isEmpty()
 					&& packResume != null && !packResume.isEmpty()
 					&& packChoices != null && !packChoices.isEmpty();
+		}
+
+		public String stopPhrase() {
+			return stopPhrase;
+		}
+
+		public void stopPhrase(String stopPhrase) {
+			this.stopPhrase = stopPhrase;
+		}
+
+		public boolean validated() {
+			return validated;
+		}
+
+		public void validated(boolean validated) {
+			this.validated = validated;
 		}
 	}
 }

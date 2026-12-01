@@ -33,4 +33,12 @@ public interface ChildBadgeProgress {
 	 * <p><b>Métier / flow :</b> après l'essai enregistré, seulement si la leçon est vide.
 	 */
 	void noteLessonEmptied(long childId);
+
+	/**
+	 * Compte un Projet fini validé par le parent référent (BACK-88).
+	 *
+	 * <p><b>Business :</b> le niveau ne redescend pas. L'XP +50 est ailleurs.
+	 * <p><b>Technique :</b> seuil 1 puis × 1,3, après Leçons finies dans le catalogue.
+	 */
+	void noteProjetValide(long childId);
 }

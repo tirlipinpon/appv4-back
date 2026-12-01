@@ -562,7 +562,9 @@ public class MenerProjetService implements MenerProjetUseCase {
 						session.state(),
 						pack(session),
 						encode(images.list(session.id())),
-						List.copyOf(messages.bodies(session.id()))))
+						List.copyOf(messages.bodies(session.id())),
+						session.stopPhrase().isEmpty() ? null : session.stopPhrase(),
+						session.validated()))
 				.toList();
 		boolean offer = ouvert == null && lecture.offer();
 		return new ProjetVue(true, offer, ouvert, clos);

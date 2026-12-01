@@ -62,6 +62,8 @@ public class ReadChildBadgesService implements ReadChildBadgesUseCase, ChildBadg
 	static final String MISSIONS = "missions_terminees";
 	static final String LECONS = "lecons_finies";
 
+	static final String PROJETS = "projets_valides";
+
 	private static final int ETOILES_FIRST = 5;
 
 	private record Kind(String code, String name, Integer firstThreshold) {
@@ -77,7 +79,8 @@ public class ReadChildBadgesService implements ReadChildBadgesUseCase, ChildBadg
 			new Kind(JOURS_AFFILEE, "Jours d'affilée", 2),
 			new Kind(JOURS_JOUES, "Jours joués", 3),
 			new Kind(MISSIONS, "Missions terminées", 1),
-			new Kind(LECONS, "Leçons finies", 1));
+			new Kind(LECONS, "Leçons finies", 1),
+			new Kind(PROJETS, "Projets validés", 1));
 
 	private final ChildLoginPort childLoginPort;
 	private final ChildSessionTokenPort childSessionTokenPort;
@@ -143,6 +146,15 @@ public class ReadChildBadgesService implements ReadChildBadgesUseCase, ChildBadg
 		StoredBadge previous = load(childId).get(LECONS);
 		int retained = (previous == null ? 0 : previous.retainedValue()) + 1;
 		grow(childId, LECONS, ChildBadgeRules.level(retained, 1), retained, today(), null);
+	}
+
+	@Override
+	@Transactional
+	public void noteProjetValide(long childId) {
+		initialize(childId);
+		StoredBadge previous = load(childId).get(PROJETS);
+		int retained = (previous == null ? 0 : previous.retainedValue()) + 1;
+		grow(childId, PROJETS, ChildBadgeRules.level(retained, 1), retained, today(), null);
 	}
 
 	@Override

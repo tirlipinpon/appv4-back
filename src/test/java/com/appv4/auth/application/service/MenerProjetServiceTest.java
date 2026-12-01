@@ -574,6 +574,11 @@ class MenerProjetServiceTest {
 		}
 
 		@Override
+		public Optional<Session> findById(long projectId) {
+			return rows.stream().filter(session -> session.id() == projectId).findFirst();
+		}
+
+		@Override
 		public List<Session> findClosed(long childId) {
 			return rows.stream()
 					.filter(session -> session.childId() == childId && !"ouvert".equals(session.state()))

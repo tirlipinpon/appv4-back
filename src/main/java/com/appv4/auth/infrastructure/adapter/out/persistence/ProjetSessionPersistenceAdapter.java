@@ -32,6 +32,11 @@ public class ProjetSessionPersistenceAdapter implements ProjetSessionPort {
 	}
 
 	@Override
+	public Optional<Session> findById(long projectId) {
+		return projects.findById(projectId).map(BackChildProjectEntity::toSession);
+	}
+
+	@Override
 	public List<Session> findClosed(long childId) {
 		return projects.findByChildIdAndStateNotOrderByIdDesc(childId, "ouvert").stream()
 				.map(BackChildProjectEntity::toSession)

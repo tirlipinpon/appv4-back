@@ -422,6 +422,19 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Offre d'un Projet (BACK-70).
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase(
+			ChildSessionTokenPort childSessionTokenPort,
+			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			java.time.Clock clock) {
+		return new com.appv4.auth.application.service.ProjetOffreService(
+				childSessionTokenPort, childSharePort, projetFichePort, clock);
+	}
+
+	/**
 	 * Matières et questions de l'enfant connecté (BACK-15).
 	 */
 	@Bean

@@ -84,6 +84,24 @@ public class BackChildProjectEntity {
 	@Column(name = "choix_repeats", nullable = false)
 	private int choixRepeats;
 
+	@Column(name = "resume_repeats", nullable = false)
+	private int resumeRepeats;
+
+	@Column(name = "pack_idea", nullable = false, columnDefinition = "text")
+	private String packIdea = "";
+
+	@Column(name = "pack_choices", nullable = false, columnDefinition = "text")
+	private String packChoices = "";
+
+	@Column(name = "pack_resume", nullable = false, columnDefinition = "text")
+	private String packResume = "";
+
+	@Column(name = "pack_image", nullable = false)
+	private boolean packImage;
+
+	@Column(name = "pack_proposition", nullable = false, columnDefinition = "text")
+	private String packProposition = "";
+
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt = Instant.now();
 
@@ -116,6 +134,12 @@ public class BackChildProjectEntity {
 		session.noProgress(noProgress);
 		session.verifRepeats(verifRepeats);
 		session.choixRepeats(choixRepeats);
+		session.resumeRepeats(resumeRepeats);
+		session.packIdea(packIdea);
+		session.packChoices(split(packChoices));
+		session.packResume(packResume);
+		session.packImage(packImage);
+		session.packProposition(packProposition);
 		return session;
 	}
 
@@ -138,6 +162,12 @@ public class BackChildProjectEntity {
 		this.noProgress = session.noProgress();
 		this.verifRepeats = session.verifRepeats();
 		this.choixRepeats = session.choixRepeats();
+		this.resumeRepeats = session.resumeRepeats();
+		this.packIdea = session.packIdea();
+		this.packChoices = String.join("\n", session.packChoices());
+		this.packResume = session.packResume();
+		this.packImage = session.packImage();
+		this.packProposition = session.packProposition();
 	}
 
 	private static List<String> split(String raw) {

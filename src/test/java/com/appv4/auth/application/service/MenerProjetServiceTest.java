@@ -11,9 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +26,7 @@ import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
 import com.appv4.auth.application.exception.AuthDomainException;
 import com.appv4.auth.application.port.in.MenerProjetUseCase.Ouvert;
+import com.appv4.auth.application.port.in.MenerProjetUseCase.Pack;
 import com.appv4.auth.application.port.in.MenerProjetUseCase.ProjetVue;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
@@ -47,6 +48,12 @@ class MenerProjetServiceTest {
 			MARQUE: avancee
 			CHOIX: Dans un parc | À la maison
 			AUTRE: oui""";
+
+	private static final String PAQUET = """
+			IDEE: Un jeu
+			CHOIX: Dans un parc
+			RESUME: Un jeu dans un parc.
+			IMAGE: non""";
 
 	private final ProjetOffreUseCase offre = mock(ProjetOffreUseCase.class);
 
@@ -72,6 +79,9 @@ class MenerProjetServiceTest {
 			String dernier = messages.get(messages.size() - 1).texte();
 			if (dernier.toLowerCase().contains("arme")) {
 				return new ReponseIa("openai", "m", "TEXTE: Dis-moi un autre projet.\nMARQUE: dangereux", null);
+			}
+			if (system.contains("resume")) {
+				return new ReponseIa("openai", "m", PAQUET, null);
 			}
 			if (system.contains("reformulation")) {
 				return new ReponseIa("openai", "m", REFORMULE, null);
@@ -113,7 +123,7 @@ class MenerProjetServiceTest {
 	void sousHuitAnsLaLectureNeMontreRienEtCreerEstRefuse() {
 		when(offre.lireEnfant("jeton")).thenReturn(new ProjetLecture(false, false));
 
-		assertThat(service.lire("jeton")).isEqualTo(new ProjetVue(false, false, null));
+		assertThat(service.lire("jeton")).isEqualTo(new ProjetVue(false, false, null, List.of()));
 		assertThatThrownBy(() -> service.creer("jeton"))
 				.isInstanceOf(AuthDomainException.class)
 				.hasMessage(ProjetOffreService.TOO_YOUNG);
@@ -225,7 +235,7 @@ class MenerProjetServiceTest {
 	}
 
 	@Test
-	void ouiSurLInteretLasseEtUnAutreTexteReste() {
+	void ouiSurLInteretLasseAvecPaquetEtUnAutreTexteReste() {
 		service.creer("jeton");
 		for (int fois = 0; fois < 10; fois++) {
 			service.repondre("jeton", " ");
@@ -236,7 +246,10 @@ class MenerProjetServiceTest {
 
 		ProjetVue clos = service.repondre("jeton", "OUI");
 		assertThat(clos.open()).isNull();
-		assertThat(sessions.of(7L).state()).isEqualTo("lasse");
+		assertThat(clos.closed()).hasSize(1);
+		assertThat(clos.closed().get(0).state()).isEqualTo("lasse");
+		assertThat(clos.closed().get(0).pack()).isEqualTo(
+				new Pack("Un jeu", List.of("Dans un parc"), "Un jeu dans un parc.", false, ""));
 		assertThat(sessions.findOpen(7L)).isEmpty();
 	}
 
@@ -329,6 +342,85 @@ class MenerProjetServiceTest {
 		assertThat(sessions.of(7L).idea()).isEmpty();
 	}
 
+	@Test
+	void validerSansChoixEstRefuse() {
+		ouvrirLesChoix();
+
+		assertThatThrownBy(() -> service.repondre("jeton", "valider"))
+				.isInstanceOf(AuthDomainException.class)
+				.hasMessage(MenerProjetService.PAS_DE_CHOIX);
+		assertThat(sessions.of(7L).step()).isEqualTo("choix");
+	}
+
+	@Test
+	void validerGardeLePaquetEtTerminerPasseEnFini() {
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+
+		Ouvert resume = service.repondre("jeton", "valider").open();
+		assertThat(resume.step()).isEqualTo("resume");
+		assertThat(resume.pack()).isEqualTo(
+				new Pack("Un jeu", List.of("Dans un parc"), "Un jeu dans un parc.", false, ""));
+		assertThat(resume.question()).isEqualTo("Un jeu dans un parc.");
+
+		ProjetVue fini = service.repondre("jeton", "terminer");
+		assertThat(fini.open()).isNull();
+		assertThat(fini.closed()).hasSize(1);
+		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
+		assertThat(fini.closed().get(0).pack().resume()).isEqualTo("Un jeu dans un parc.");
+
+		ProjetVue relu = service.lire("jeton");
+		assertThat(relu.closed().get(0).pack().resume()).isEqualTo("Un jeu dans un parc.");
+		verify(guide, times(4)).demander(eq("project-dialogue"), any());
+	}
+
+	@Test
+	void unPaquetIncompletLaisseLesQuestions() {
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
+			List<MessageIa> messages = invocation.getArgument(1);
+			if (messages.get(0).texte().contains("resume")) {
+				return new ReponseIa("openai", "m", "RESUME: trop court\nIMAGE: non", null);
+			}
+			return new ReponseIa("openai", "m", QUESTION, null);
+		});
+
+		Ouvert reste = service.repondre("jeton", "valider").open();
+
+		assertThat(reste.step()).isEqualTo("choix");
+		assertThat(reste.pack()).isNull();
+		assertThat(sessions.of(7L).hasPack()).isFalse();
+	}
+
+	@Test
+	void revenirAuChoixPuisTerminer() {
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+
+		Ouvert repris = service.repondre("jeton", "revenir").open();
+		assertThat(repris.step()).isEqualTo("choix");
+		assertThat(repris.pack()).isNull();
+
+		service.repondre("jeton", "À la maison");
+		service.repondre("jeton", "valider");
+		ProjetVue fini = service.repondre("jeton", "terminer");
+		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
+	}
+
+	@Test
+	void jAiFiniSurLeResumeNeFermePas() {
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+
+		Ouvert reste = service.repondre("jeton", "j'ai fini").open();
+
+		assertThat(reste.step()).isEqualTo("resume");
+		assertThat(sessions.of(7L).state()).isEqualTo("ouvert");
+	}
+
 	private void ouvrirLesChoix() {
 		service.creer("jeton");
 		service.repondre("jeton", "Je veux un jeu.");
@@ -346,33 +438,48 @@ class MenerProjetServiceTest {
 
 	private static final class MemorySessions implements ProjetSessionPort {
 
-		private final Map<Long, Session> rows = new HashMap<>();
+		private final List<Session> rows = new ArrayList<>();
 
 		private long next = 1;
 
 		@Override
 		public Optional<Session> findOpen(long childId) {
-			Session session = rows.get(childId);
-			if (session == null || !"ouvert".equals(session.state())) {
-				return Optional.empty();
-			}
-			return Optional.of(session);
+			return rows.stream()
+					.filter(session -> session.childId() == childId && "ouvert".equals(session.state()))
+					.findFirst();
+		}
+
+		@Override
+		public List<Session> findClosed(long childId) {
+			return rows.stream()
+					.filter(session -> session.childId() == childId && !"ouvert".equals(session.state()))
+					.sorted(Comparator.comparingLong((Session session) -> session.id()).reversed())
+					.toList();
 		}
 
 		@Override
 		public Session create(long childId, String question) {
 			Session session = new Session(next++, childId, "ouvert", "idee", question, "libre");
-			rows.put(childId, session);
+			rows.add(session);
 			return session;
 		}
 
 		@Override
 		public void save(Session session) {
-			rows.put(session.childId(), session);
+			for (int i = 0; i < rows.size(); i++) {
+				if (rows.get(i).id() == session.id()) {
+					rows.set(i, session);
+					return;
+				}
+			}
+			rows.add(session);
 		}
 
 		Session of(long childId) {
-			return rows.get(childId);
+			return rows.stream()
+					.filter(session -> session.childId() == childId)
+					.reduce((first, second) -> second)
+					.orElseThrow();
 		}
 	}
 }

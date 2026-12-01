@@ -4,7 +4,9 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
+import com.appv4.auth.application.port.in.MenerProjetUseCase.Clos;
 import com.appv4.auth.application.port.in.MenerProjetUseCase.Ouvert;
+import com.appv4.auth.application.port.in.MenerProjetUseCase.Pack;
 import com.appv4.auth.application.port.in.MenerProjetUseCase.ProjetVue;
 import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
 
@@ -12,7 +14,7 @@ import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
  * Lecture du Projet. Sous 8 ans, seul {@code visible} part : l'écran ne dessine pas de Projet.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record ProjetResponse(boolean visible, Boolean offer, Fil open) {
+public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<ClosFil> closed) {
 
 	public record Fil(
 			long id,
@@ -21,31 +23,57 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open) {
 			String understood,
 			String attendu,
 			List<String> options,
-			List<String> choices) {
+			List<String> choices,
+			PackFil pack) {
+	}
+
+	public record ClosFil(long id, String state, PackFil pack) {
+	}
+
+	public record PackFil(
+			String idea,
+			List<String> choices,
+			String resume,
+			boolean image,
+			String proposition) {
 	}
 
 	static ProjetResponse from(ProjetLecture lecture) {
 		if (!lecture.visible()) {
-			return new ProjetResponse(false, null, null);
+			return new ProjetResponse(false, null, null, null);
 		}
-		return new ProjetResponse(true, lecture.offer(), null);
+		return new ProjetResponse(true, lecture.offer(), null, null);
 	}
 
 	static ProjetResponse from(ProjetVue vue) {
 		if (!vue.visible()) {
-			return new ProjetResponse(false, null, null);
+			return new ProjetResponse(false, null, null, null);
 		}
-		Ouvert open = vue.open();
-		if (open == null) {
-			return new ProjetResponse(true, vue.offer(), null);
-		}
-		return new ProjetResponse(true, false, new Fil(
+		Fil open = vue.open() == null ? null : fil(vue.open());
+		List<ClosFil> closed = vue.closed().stream().map(ProjetResponse::clos).toList();
+		return new ProjetResponse(true, open == null ? vue.offer() : false, open, closed.isEmpty() ? null : closed);
+	}
+
+	private static Fil fil(Ouvert open) {
+		return new Fil(
 				open.id(),
 				open.step(),
 				open.question(),
 				open.understood(),
 				open.attendu(),
 				open.options(),
-				open.choices()));
+				open.choices(),
+				pack(open.pack()));
+	}
+
+	private static ClosFil clos(Clos clos) {
+		return new ClosFil(clos.id(), clos.state(), pack(clos.pack()));
+	}
+
+	private static PackFil pack(Pack pack) {
+		if (pack == null) {
+			return null;
+		}
+		return new PackFil(pack.idea(), pack.choices(), pack.resume(), pack.image(), pack.proposition());
 	}
 }

@@ -20,13 +20,14 @@ import com.appv4.auth.application.port.out.ProjetFichePort.Fiche;
 import com.appv4.auth.application.port.out.ProjetSessionPort;
 import com.appv4.auth.application.port.out.ProjetSessionPort.Session;
 import com.appv4.auth.application.service.EnveloppeProjet.Lu;
+import com.appv4.auth.application.service.EnveloppeProjet.Paquet;
 
 /**
- * Mène le fil jusqu'aux choix (BACK-85).
+ * Mène le fil jusqu'au résumé (BACK-85, BACK-86).
  *
- * <p><b>Business :</b> créer ne demande pas au modèle. Confirmer l'idée ouvre une question à la fois.
+ * <p><b>Business :</b> créer ne demande pas au modèle. Valider les choix garde le paquet. Terminer passe en fini.
  * <p><b>Technique :</b> le guide est le besoin {@code project-dialogue}. Une enveloppe cassée ne change pas l'étape.
- * <p><b>Métier / flow :</b> offre → idée → vérification → choix. Le résumé vient après.
+ * <p><b>Métier / flow :</b> offre → idée → vérification → choix → résumé. L'image vient après.
  */
 public class MenerProjetService implements MenerProjetUseCase {
 
@@ -45,7 +46,15 @@ public class MenerProjetService implements MenerProjetUseCase {
 
 	public static final String AUCUN_OUVERT = "Aucun Projet ouvert.";
 
+	public static final String PAS_DE_CHOIX = "Valide seulement quand tu as au moins un choix.";
+
 	static final String BESOIN = "project-dialogue";
+
+	static final String GESTE_VALIDER = "valider";
+
+	static final String GESTE_TERMINER = "terminer";
+
+	static final String GESTE_REVENIR = "revenir";
 
 	private final ProjetOffreUseCase offre;
 
@@ -76,9 +85,9 @@ public class MenerProjetService implements MenerProjetUseCase {
 		long childId = childId(rawToken);
 		ProjetLecture lecture = offre.lireEnfant(rawToken);
 		if (!lecture.visible()) {
-			return new ProjetVue(false, false, null);
+			return new ProjetVue(false, false, null, List.of());
 		}
-		return vue(lecture, sessions.findOpen(childId).orElse(null));
+		return vue(lecture, sessions.findOpen(childId).orElse(null), sessions.findClosed(childId));
 	}
 
 	@Override
@@ -96,7 +105,7 @@ public class MenerProjetService implements MenerProjetUseCase {
 			throw new AuthDomainException(AuthErrorCode.BAD_REQUEST, PAS_D_OFFRE);
 		}
 		Session session = sessions.create(childId, QUESTION_IDEE);
-		return vue(new ProjetLecture(true, false), session);
+		return vue(new ProjetLecture(true, false), session, sessions.findClosed(childId));
 	}
 
 	@Override
@@ -116,13 +125,15 @@ public class MenerProjetService implements MenerProjetUseCase {
 			case "idee", "preciser" -> libre(session, fiche, trimmed);
 			case "verif" -> verif(session, fiche, trimmed);
 			case "choix" -> choix(session, fiche, trimmed);
-			case "interet" -> interet(session, trimmed);
+			case "resume" -> resume(session, fiche, trimmed);
+			case "interet" -> interet(session, fiche, trimmed);
 			default -> {
 			}
 		}
 		sessions.save(session);
 		ProjetLecture apres = offre.lireEnfant(rawToken);
-		return vue(apres, "ouvert".equals(session.state()) ? session : null);
+		Session open = "ouvert".equals(session.state()) ? session : null;
+		return vue(apres, open, sessions.findClosed(childId));
 	}
 
 	private void libre(Session session, Fiche fiche, String text) {
@@ -130,7 +141,7 @@ public class MenerProjetService implements MenerProjetUseCase {
 			sansAvancee(session, fiche);
 			return;
 		}
-		Lu lu = appeler(fiche, "reformulation", fil(session, text));
+		Lu lu = appelerQuestion(fiche, "reformulation", fil(session, text));
 		if (lu == null) {
 			return;
 		}
@@ -184,6 +195,14 @@ public class MenerProjetService implements MenerProjetUseCase {
 	}
 
 	private void choix(Session session, Fiche fiche, String text) {
+		String normalise = EnveloppeProjet.normalise(text);
+		if (GESTE_VALIDER.equals(normalise)) {
+			if (session.choices().isEmpty()) {
+				throw new AuthDomainException(AuthErrorCode.BAD_REQUEST, PAS_DE_CHOIX);
+			}
+			demanderResume(session, fiche, false);
+			return;
+		}
 		if ("choix".equals(session.attendu()) && !choixAccepte(session, text)) {
 			return;
 		}
@@ -192,9 +211,12 @@ public class MenerProjetService implements MenerProjetUseCase {
 			return;
 		}
 		if (session.choixRepeats() >= limite(fiche.age())) {
+			if (!session.choices().isEmpty()) {
+				demanderResume(session, fiche, false);
+			}
 			return;
 		}
-		Lu lu = appeler(fiche, "precision", fil(session, text));
+		Lu lu = appelerQuestion(fiche, "precision", fil(session, text));
 		if (lu == null) {
 			return;
 		}
@@ -217,13 +239,46 @@ public class MenerProjetService implements MenerProjetUseCase {
 		session.lastAnswer(text);
 		session.noProgress(0);
 		session.choixRepeats(session.choixRepeats() + 1);
+		if (session.choixRepeats() >= limite(fiche.age())) {
+			demanderResume(session, fiche, false);
+			return;
+		}
 		poserQuestion(session, lu);
 	}
 
-	private void interet(Session session, String text) {
+	private void resume(Session session, Fiche fiche, String text) {
+		String normalise = EnveloppeProjet.normalise(text);
+		if (GESTE_TERMINER.equals(normalise)) {
+			terminer(session, "fini");
+			return;
+		}
+		if (!GESTE_REVENIR.equals(normalise)) {
+			return;
+		}
+		int next = session.resumeRepeats() + 1;
+		session.resumeRepeats(next);
+		if (next >= limite(fiche.age())) {
+			terminer(session, "fini");
+			return;
+		}
+		session.step("choix");
+		session.attendu("libre");
+		session.options(List.of());
+		session.autre(false);
+		session.question(session.understood().isEmpty()
+				? QUESTION_PRECISER
+				: "Que veux-tu encore préciser ?");
+		session.packIdea("");
+		session.packChoices(List.of());
+		session.packResume("");
+		session.packImage(false);
+		session.packProposition("");
+	}
+
+	private void interet(Session session, Fiche fiche, String text) {
 		String normalise = EnveloppeProjet.normalise(text);
 		if ("oui".equals(normalise)) {
-			session.state("lasse");
+			demanderResume(session, fiche, true);
 			return;
 		}
 		if (!"non".equals(normalise)) {
@@ -237,8 +292,34 @@ public class MenerProjetService implements MenerProjetUseCase {
 		session.autre(session.heldAutre());
 	}
 
+	private void demanderResume(Session session, Fiche fiche, boolean lasse) {
+		Paquet paquet = appelerPaquet(fiche, fil(session, null));
+		if (paquet == null) {
+			return;
+		}
+		session.packIdea(paquet.idee());
+		session.packChoices(paquet.choix());
+		session.packResume(paquet.resume());
+		session.packImage(paquet.image());
+		session.packProposition(paquet.proposition());
+		session.noProgress(0);
+		if (lasse) {
+			terminer(session, "lasse");
+			return;
+		}
+		session.step("resume");
+		session.question(paquet.resume());
+		session.attendu("terminer-revenir");
+		session.options(List.of());
+		session.autre(false);
+	}
+
+	private void terminer(Session session, String state) {
+		session.state(state);
+	}
+
 	private void ouvrirChoix(Session session, Fiche fiche) {
-		Lu lu = appeler(fiche, "precision", fil(session, session.idea()));
+		Lu lu = appelerQuestion(fiche, "precision", fil(session, session.idea()));
 		if (lu == null || !"avancee".equals(lu.marque()) || !EnveloppeProjet.choixValide(lu.attendu(), lu.choix())) {
 			return;
 		}
@@ -258,6 +339,12 @@ public class MenerProjetService implements MenerProjetUseCase {
 		session.attendu("libre");
 		session.verifRepeats(0);
 		session.choixRepeats(0);
+		session.resumeRepeats(0);
+		session.packIdea("");
+		session.packChoices(List.of());
+		session.packResume("");
+		session.packImage(false);
+		session.packProposition("");
 	}
 
 	private void poserQuestion(Session session, Lu lu) {
@@ -297,13 +384,21 @@ public class MenerProjetService implements MenerProjetUseCase {
 		return session.autre();
 	}
 
-	private Lu appeler(Fiche fiche, String etape, List<MessageIa> fil) {
+	private Lu appelerQuestion(Fiche fiche, String etape, List<MessageIa> fil) {
+		return EnveloppeProjet.lire(appeler(fiche, etape, fil)).orElse(null);
+	}
+
+	private Paquet appelerPaquet(Fiche fiche, List<MessageIa> fil) {
+		return EnveloppeProjet.paquet(appeler(fiche, "resume", fil)).orElse(null);
+	}
+
+	private String appeler(Fiche fiche, String etape, List<MessageIa> fil) {
 		List<MessageIa> messages = new ArrayList<>();
 		messages.add(new MessageIa("system", "AGE: " + fiche.age() + "\nETAPE: " + etape));
 		messages.addAll(fil);
 		try {
 			ReponseIa reponse = guide.demander(BESOIN, messages);
-			return EnveloppeProjet.lire(reponse.texte()).orElse(null);
+			return reponse.texte();
 		} catch (BesoinIaException ex) {
 			throw new AuthDomainException(AuthErrorCode.BAD_REQUEST, ex.getMessage());
 		}
@@ -336,7 +431,8 @@ public class MenerProjetService implements MenerProjetUseCase {
 				&& !QUESTION_IDEE.equals(question)
 				&& !QUESTION_CONFIRM.equals(question)
 				&& !QUESTION_PRECISER.equals(question)
-				&& !QUESTION_INTERET.equals(question);
+				&& !QUESTION_INTERET.equals(question)
+				&& !"resume".equals(session.step());
 	}
 
 	private static boolean dernierDifferent(List<MessageIa> messages, String text) {
@@ -357,21 +453,39 @@ public class MenerProjetService implements MenerProjetUseCase {
 		return 6;
 	}
 
-	private ProjetVue vue(ProjetLecture lecture, Session session) {
+	private ProjetVue vue(ProjetLecture lecture, Session open, List<Session> closed) {
 		if (!lecture.visible()) {
-			return new ProjetVue(false, false, null);
+			return new ProjetVue(false, false, null, List.of());
 		}
-		if (session == null || !"ouvert".equals(session.state())) {
-			return new ProjetVue(true, lecture.offer(), null);
+		Ouvert ouvert = null;
+		if (open != null && "ouvert".equals(open.state())) {
+			ouvert = new Ouvert(
+					open.id(),
+					open.step(),
+					open.question(),
+					open.understood(),
+					open.attendu(),
+					List.copyOf(open.options()),
+					List.copyOf(open.choices()),
+					pack(open));
 		}
-		return new ProjetVue(true, false, new Ouvert(
-				session.id(),
-				session.step(),
-				session.question(),
-				session.understood(),
-				session.attendu(),
-				List.copyOf(session.options()),
-				List.copyOf(session.choices())));
+		List<Clos> clos = closed.stream()
+				.map(session -> new Clos(session.id(), session.state(), pack(session)))
+				.toList();
+		boolean offer = ouvert == null && lecture.offer();
+		return new ProjetVue(true, offer, ouvert, clos);
+	}
+
+	private static Pack pack(Session session) {
+		if (!session.hasPack()) {
+			return null;
+		}
+		return new Pack(
+				session.packIdea(),
+				List.copyOf(session.packChoices()),
+				session.packResume(),
+				session.packImage(),
+				session.packProposition());
 	}
 
 	private long childId(String rawToken) {

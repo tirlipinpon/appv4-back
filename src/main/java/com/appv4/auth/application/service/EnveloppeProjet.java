@@ -19,7 +19,42 @@ final class EnveloppeProjet {
 	record Paquet(String idee, List<String> choix, String resume, boolean image, String proposition) {
 	}
 
+	record ImageLu(String refus, String imageBase64) {
+	}
+
 	private EnveloppeProjet() {
+	}
+
+	/**
+	 * Réponse de {@code project-image}. Un seul des deux blocs, sinon échec.
+	 */
+	static Optional<ImageLu> image(String brut) {
+		if (brut == null || brut.isBlank()) {
+			return Optional.empty();
+		}
+		String refus = null;
+		String image = null;
+		StringBuilder imageSuite = null;
+		for (String line : brut.split("\\R", -1)) {
+			if (line.startsWith("REFUS:")) {
+				refus = line.substring("REFUS:".length()).trim();
+				imageSuite = null;
+			} else if (line.startsWith("IMAGE:")) {
+				image = line.substring("IMAGE:".length()).trim();
+				imageSuite = new StringBuilder(image);
+			} else if (imageSuite != null) {
+				imageSuite.append(line.trim());
+			}
+		}
+		if (imageSuite != null) {
+			image = imageSuite.toString();
+		}
+		boolean hasRefus = refus != null && !refus.isEmpty();
+		boolean hasImage = image != null && !image.isEmpty();
+		if (hasRefus == hasImage) {
+			return Optional.empty();
+		}
+		return Optional.of(new ImageLu(hasRefus ? refus : null, hasImage ? image : null));
 	}
 
 	static Optional<Paquet> paquet(String brut) {

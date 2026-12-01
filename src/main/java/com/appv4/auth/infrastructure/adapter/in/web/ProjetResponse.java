@@ -24,10 +24,18 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 			String attendu,
 			List<String> options,
 			List<String> choices,
-			PackFil pack) {
+			PackFil pack,
+			String notice,
+			List<String> images,
+			List<String> messages) {
 	}
 
-	public record ClosFil(long id, String state, PackFil pack) {
+	public record ClosFil(
+			long id,
+			String state,
+			PackFil pack,
+			List<String> images,
+			List<String> messages) {
 	}
 
 	public record PackFil(
@@ -63,11 +71,19 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 				open.attendu(),
 				open.options(),
 				open.choices(),
-				pack(open.pack()));
+				pack(open.pack()),
+				open.notice(),
+				emptyToNull(open.images()),
+				emptyToNull(open.messages()));
 	}
 
 	private static ClosFil clos(Clos clos) {
-		return new ClosFil(clos.id(), clos.state(), pack(clos.pack()));
+		return new ClosFil(
+				clos.id(),
+				clos.state(),
+				pack(clos.pack()),
+				emptyToNull(clos.images()),
+				emptyToNull(clos.messages()));
 	}
 
 	private static PackFil pack(Pack pack) {
@@ -75,5 +91,9 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 			return null;
 		}
 		return new PackFil(pack.idea(), pack.choices(), pack.resume(), pack.image(), pack.proposition());
+	}
+
+	private static List<String> emptyToNull(List<String> values) {
+		return values == null || values.isEmpty() ? null : values;
 	}
 }

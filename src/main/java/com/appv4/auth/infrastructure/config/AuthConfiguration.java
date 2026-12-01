@@ -463,6 +463,36 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Arrêt et validation d'un Projet (BACK-88).
+	 *
+	 * <p><b>Business :</b> le référent arrête l'ouvert ou valide un fini une fois.
+	 * <p><b>Technique :</b> badge {@code projets_valides} + 50 XP.
+	 * <p><b>Métier / flow :</b> JWT parent → décision → badge / progression.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.DeciderProjetUseCase deciderProjetUseCase(
+			com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase,
+			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			com.appv4.auth.application.port.out.ProjetSessionPort projetSessionPort,
+			com.appv4.auth.application.port.out.ProjetImagePort projetImagePort,
+			com.appv4.auth.application.port.out.ProjetMessagePort projetMessagePort,
+			com.appv4.auth.application.port.out.AuthUserAccountPort authUserAccountPort,
+			com.appv4.auth.application.service.ChildBadgeProgress childBadgeProgress,
+			com.appv4.auth.application.port.out.ChildProgressPort childProgressPort) {
+		return new com.appv4.auth.application.service.DeciderProjetService(
+				projetOffreUseCase,
+				childSharePort,
+				projetFichePort,
+				projetSessionPort,
+				projetImagePort,
+				projetMessagePort,
+				authUserAccountPort,
+				childBadgeProgress,
+				childProgressPort);
+	}
+
+	/**
 	 * Matières et questions de l'enfant connecté (BACK-15).
 	 */
 	@Bean

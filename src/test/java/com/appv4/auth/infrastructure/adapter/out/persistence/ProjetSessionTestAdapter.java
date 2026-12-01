@@ -19,6 +19,11 @@ public class ProjetSessionTestAdapter implements ProjetSessionPort {
 	}
 
 	@Override
+	public Optional<Session> findById(long projectId) {
+		return Optional.empty();
+	}
+
+	@Override
 	public List<Session> findClosed(long childId) {
 		return List.of();
 	}

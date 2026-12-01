@@ -43,7 +43,9 @@ public interface MenerProjetUseCase {
 			String state,
 			Pack pack,
 			List<String> images,
-			List<String> messages) {
+			List<String> messages,
+			String stopPhrase,
+			boolean validated) {
 	}
 
 	record Pack(

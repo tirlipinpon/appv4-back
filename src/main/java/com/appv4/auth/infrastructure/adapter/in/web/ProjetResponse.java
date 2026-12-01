@@ -35,7 +35,9 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 			String state,
 			PackFil pack,
 			List<String> images,
-			List<String> messages) {
+			List<String> messages,
+			String stopPhrase,
+			Boolean validated) {
 	}
 
 	public record PackFil(
@@ -83,7 +85,9 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 				clos.state(),
 				pack(clos.pack()),
 				emptyToNull(clos.images()),
-				emptyToNull(clos.messages()));
+				emptyToNull(clos.messages()),
+				clos.stopPhrase(),
+				clos.validated());
 	}
 
 	private static PackFil pack(Pack pack) {

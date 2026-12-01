@@ -102,6 +102,12 @@ public class BackChildProjectEntity {
 	@Column(name = "pack_proposition", nullable = false, columnDefinition = "text")
 	private String packProposition = "";
 
+	@Column(name = "stop_phrase", nullable = false, columnDefinition = "text")
+	private String stopPhrase = "";
+
+	@Column(nullable = false)
+	private boolean validated;
+
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt = Instant.now();
 
@@ -140,6 +146,8 @@ public class BackChildProjectEntity {
 		session.packResume(packResume);
 		session.packImage(packImage);
 		session.packProposition(packProposition);
+		session.stopPhrase(stopPhrase);
+		session.validated(validated);
 		return session;
 	}
 
@@ -168,6 +176,8 @@ public class BackChildProjectEntity {
 		this.packResume = session.packResume();
 		this.packImage = session.packImage();
 		this.packProposition = session.packProposition();
+		this.stopPhrase = session.stopPhrase();
+		this.validated = session.validated();
 	}
 
 	private static List<String> split(String raw) {

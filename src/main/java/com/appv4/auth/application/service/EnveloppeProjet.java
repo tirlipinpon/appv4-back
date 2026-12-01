@@ -1,0 +1,85 @@
+package com.appv4.auth.application.service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Enveloppe renvoyée par le guide (BACK-85).
+ *
+ * <p><b>Business :</b> l'API ne devine pas la marque en lisant la phrase de l'enfant.
+ * <p><b>Technique :</b> lignes TEXTE, MARQUE, ATTENDU, CHOIX, AUTRE.
+ */
+final class EnveloppeProjet {
+
+	record Lu(String texte, String marque, String attendu, List<String> choix, boolean autre) {
+	}
+
+	private EnveloppeProjet() {
+	}
+
+	static Optional<Lu> lire(String brut) {
+		if (brut == null || brut.isBlank()) {
+			return Optional.empty();
+		}
+		String texte = null;
+		String marque = null;
+		String attendu = null;
+		String choix = null;
+		boolean autre = false;
+		for (String line : brut.split("\\R")) {
+			if (line.startsWith("TEXTE:")) {
+				texte = line.substring("TEXTE:".length()).trim();
+			} else if (line.startsWith("MARQUE:")) {
+				marque = line.substring("MARQUE:".length()).trim();
+			} else if (line.startsWith("ATTENDU:")) {
+				attendu = line.substring("ATTENDU:".length()).trim();
+			} else if (line.startsWith("CHOIX:")) {
+				choix = line.substring("CHOIX:".length()).trim();
+			} else if (line.startsWith("AUTRE:")) {
+				autre = "oui".equalsIgnoreCase(line.substring("AUTRE:".length()).trim());
+			}
+		}
+		if (texte == null || texte.isEmpty() || !marqueConnue(marque)) {
+			return Optional.empty();
+		}
+		return Optional.of(new Lu(texte, marque, attendu, choix(choix), autre));
+	}
+
+	private static boolean marqueConnue(String marque) {
+		return "avancee".equals(marque) || "hors-sujet".equals(marque) || "dangereux".equals(marque);
+	}
+
+	private static List<String> choix(String brut) {
+		if (brut == null || brut.isEmpty()) {
+			return List.of();
+		}
+		List<String> options = new ArrayList<>();
+		for (String part : brut.split("\\|")) {
+			String trimmed = part.trim();
+			if (!trimmed.isEmpty()) {
+				options.add(trimmed);
+			}
+		}
+		return List.copyOf(options);
+	}
+
+	static boolean ouiNon(String attendu) {
+		return "oui-non".equals(attendu);
+	}
+
+	static boolean choixValide(String attendu, List<String> choix) {
+		if (attendu == null) {
+			return false;
+		}
+		if ("libre".equals(attendu)) {
+			return true;
+		}
+		return "choix".equals(attendu) && choix.size() >= 2;
+	}
+
+	static String normalise(String text) {
+		return text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
+	}
+}

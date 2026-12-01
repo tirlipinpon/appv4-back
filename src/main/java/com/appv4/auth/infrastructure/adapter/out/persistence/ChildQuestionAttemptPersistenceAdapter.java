@@ -1,5 +1,7 @@
 package com.appv4.auth.infrastructure.adapter.out.persistence;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.AttemptTrace;
+import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.FirstYellow;
+import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.LectureEssai;
+import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.MissionEssai;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.PageAttempt;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.PageClaim;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort.StoredMark;
@@ -182,6 +187,90 @@ public class ChildQuestionAttemptPersistenceAdapter implements ChildQuestionAtte
 						rs.getBoolean("passed"),
 						(Integer) rs.getObject("attempts_remaining")))
 				.list();
+	}
+
+	/**
+	 * Essais du suivi parent.
+	 *
+	 * <p><b>Business :</b> le créneau, la tendance et les formes ratées lisent ces essais.
+	 * <p><b>Technique :</b> {@code created_at}, {@code passed}, {@code form_code}, du plus ancien.
+	 * <p><b>Métier / flow :</b> adapter out, appelé par la lecture du suivi. Rien n'est écrit.
+	 */
+	@Override
+	public List<LectureEssai> lectureEssais(long childId) {
+		return jdbc.sql("""
+				select created_at, passed, form_code, score_percent, pay
+				from back_child_attempts
+				where child_id = :childId
+				order by created_at, id
+				""")
+				.param("childId", childId)
+				.query((rs, row) -> new LectureEssai(
+						rs.getTimestamp("created_at").toInstant(),
+						rs.getBoolean("passed"),
+						rs.getString("form_code"),
+						rs.getInt("score_percent"),
+						(Boolean) rs.getObject("pay")))
+				.list();
+	}
+
+	@Override
+	public List<MissionEssai> missionEssais(long childId) {
+		return jdbc.sql("""
+				select id, question_id, passed, created_at
+				from back_child_attempts
+				where child_id = :childId
+				order by created_at, id
+				""")
+				.param("childId", childId)
+				.query((rs, row) -> {
+					var created = rs.getTimestamp("created_at");
+					return new MissionEssai(
+							rs.getLong("id"),
+							rs.getLong("question_id"),
+							rs.getBoolean("passed"),
+							created == null ? null : created.toInstant());
+				})
+				.list();
+	}
+
+	@Override
+	public List<FirstYellow> firstYellows(long childId) {
+		return jdbc.sql("""
+				select question_id, created_at
+				from back_child_attempts
+				where child_id = :childId
+				  and mark_code = 'yellow'
+				  and yellow_count = 1
+				""")
+				.param("childId", childId)
+				.query((rs, row) -> new FirstYellow(
+						rs.getLong("question_id"),
+						rs.getTimestamp("created_at").toInstant()))
+				.list();
+	}
+
+	@Override
+	public boolean failedBetween(long childId, List<Long> questionIds, Instant from, Instant to) {
+		if (questionIds == null || questionIds.isEmpty() || from == null || to == null) {
+			return false;
+		}
+		Integer count = jdbc.sql("""
+				select count(*)
+				from back_child_attempts
+				where child_id = :childId
+				  and question_id in (:questionIds)
+				  and passed = false
+				  and created_at >= :from
+				  and created_at < :to
+				""")
+				.param("childId", childId)
+				.param("questionIds", questionIds)
+				.param("from", Timestamp.from(from))
+				.param("to", Timestamp.from(to))
+				.query(Integer.class)
+				.single();
+		return count != null && count > 0;
 	}
 
 	@Override

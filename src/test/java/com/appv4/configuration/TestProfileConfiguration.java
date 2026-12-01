@@ -18,7 +18,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import com.appv4.ai.application.port.in.ConnexionModeleUseCase;
+import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
+import com.appv4.auth.application.AppHours;
 import com.appv4.auth.application.port.out.ActiveRolePort;
+import com.appv4.auth.application.port.out.AppHoursPort;
 import com.appv4.auth.application.port.out.AuthUserAccountPort;
 import com.appv4.auth.application.port.out.RecoveryAccountPort;
 import com.appv4.auth.application.port.out.RecoveryPromptPort;
@@ -36,6 +40,8 @@ import com.appv4.auth.application.port.out.ChildPort;
 import com.appv4.auth.application.port.out.ChildSharePort;
 import com.appv4.auth.application.port.out.EnrolledChildPort;
 import com.appv4.auth.application.port.out.HumeurAnswerPort;
+import com.appv4.auth.application.port.out.SejourPort;
+import com.appv4.auth.application.port.out.SejourQuestionPort;
 import com.appv4.auth.application.port.out.HumeurChoicePort;
 import com.appv4.auth.application.port.out.TeacherProfilePort;
 import com.appv4.auth.application.port.out.TeacherQuestionPort;
@@ -127,6 +133,26 @@ public class TestProfileConfiguration {
 		return mock(HumeurAnswerPort.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
+	/** Séjours (BACK-38). Pas de Postgres dans les tests web. */
+	@Bean
+	SejourPort sejourPort() {
+		return mock(SejourPort.class, withSettings().strictness(Strictness.LENIENT));
+	}
+
+	/** Horaires de l'app enfant. Le défaut des tests web reste 6 h–22 h. */
+	@Bean
+	AppHoursPort appHoursPort() {
+		AppHoursPort port = mock(AppHoursPort.class, withSettings().strictness(Strictness.LENIENT));
+		when(port.current()).thenReturn(AppHours.defaults());
+		return port;
+	}
+
+	/** Énoncé et matière d'une question (BACK-79). Pas de Postgres dans les tests web. */
+	@Bean
+	SejourQuestionPort sejourQuestionPort() {
+		return mock(SejourQuestionPort.class, withSettings().strictness(Strictness.LENIENT));
+	}
+
 	@Bean
 	TeacherProfilePort teacherProfilePort() {
 		return mock(TeacherProfilePort.class, withSettings().strictness(Strictness.LENIENT));
@@ -209,6 +235,16 @@ public class TestProfileConfiguration {
 		return mock(ChildSimonChallengePort.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
+	/** Texte actuel des questions (BACK-41). Pas de Postgres dans les tests web. */
+	@Bean
+	com.appv4.auth.application.port.out.QuestionTextPort questionTextPort() {
+		com.appv4.auth.application.port.out.QuestionTextPort port = mock(
+				com.appv4.auth.application.port.out.QuestionTextPort.class,
+				withSettings().strictness(Strictness.LENIENT));
+		when(port.promptsOf(any())).thenReturn(java.util.Map.of());
+		return port;
+	}
+
 	/** Mission du jour (BACK-18). Pas de Postgres dans les tests web. */
 	@Bean
 	ChildDailyMissionPort childDailyMissionPort() {
@@ -238,6 +274,25 @@ public class TestProfileConfiguration {
 		return port;
 	}
 
+	/** Cases de classement (BACK-22). Pas de Postgres dans les tests web. */
+	@Bean
+	com.appv4.auth.application.port.out.ChildRankingCasesPort childRankingCasesPort() {
+		var port = mock(
+				com.appv4.auth.application.port.out.ChildRankingCasesPort.class,
+				withSettings().strictness(Strictness.LENIENT));
+		when(port.selection(anyLong()))
+				.thenReturn(com.appv4.auth.application.port.out.ChildRankingCasesPort.RankingSelection.shown());
+		return port;
+	}
+
+	/** Enfants visibles du classement (BACK-22). Pas de Postgres dans les tests web. */
+	@Bean
+	com.appv4.auth.application.port.out.ChildRankingRosterPort childRankingRosterPort() {
+		return mock(
+				com.appv4.auth.application.port.out.ChildRankingRosterPort.class,
+				withSettings().strictness(Strictness.LENIENT));
+	}
+
 	/** Progression enfant (BACK-17). Pas de Postgres dans les tests web. */
 	@Bean
 	ChildProgressPort childProgressPort() {
@@ -245,6 +300,18 @@ public class TestProfileConfiguration {
 		when(port.findByChildId(anyLong())).thenReturn(Optional.empty());
 		when(port.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 		return port;
+	}
+
+	/** Connexions IA (BACK-84). Pas de Postgres dans les tests web. */
+	@Bean
+	ConnexionModeleUseCase connexionModeleUseCase() {
+		return mock(ConnexionModeleUseCase.class, withSettings().strictness(Strictness.LENIENT));
+	}
+
+	/** Réglage des besoins (BACK-32). Pas de Postgres dans les tests web. */
+	@Bean
+	ReglerBesoinUseCase reglerBesoinUseCase() {
+		return mock(ReglerBesoinUseCase.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
 	/**

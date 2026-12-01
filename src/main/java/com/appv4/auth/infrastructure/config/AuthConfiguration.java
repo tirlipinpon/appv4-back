@@ -45,6 +45,7 @@ import com.appv4.auth.application.port.in.ConnectedAccountUseCase;
 import com.appv4.auth.application.port.in.ForgotPasswordUseCase;
 import com.appv4.auth.application.port.in.RecoverIdentifierUseCase;
 import com.appv4.auth.application.port.in.RecoveryPromptUseCase;
+import com.appv4.auth.application.port.in.AppHoursUseCase;
 import com.appv4.auth.application.port.in.AskChildHumeurUseCase;
 import com.appv4.auth.application.port.in.HumeurLibraryUseCase;
 import com.appv4.auth.application.port.in.IssueJwtUseCase;
@@ -54,6 +55,7 @@ import com.appv4.auth.application.port.in.LoginChildUseCase;
 import com.appv4.auth.application.port.in.ChildQuestionPlayUseCase;
 import com.appv4.auth.application.port.in.ReadChildFeaturedQuestionsUseCase;
 import com.appv4.auth.application.port.in.ReadParentHumeursUseCase;
+import com.appv4.auth.application.port.in.SejourUseCase;
 import com.appv4.auth.application.port.in.ReadChildLearningSubjectsUseCase;
 import com.appv4.auth.application.port.in.ReadChildProfileUseCase;
 import com.appv4.auth.application.port.in.ReadChildProgressUseCase;
@@ -86,14 +88,18 @@ import com.appv4.auth.application.port.out.ChildSubjectPort;
 import com.appv4.auth.application.port.in.SuggestChildInterestsUseCase;
 import com.appv4.auth.application.port.out.ChildInterestSuggestionPort;
 import com.appv4.auth.application.port.out.ChildPort;
+import com.appv4.auth.application.port.out.ChildRankingCasesPort;
 import com.appv4.auth.application.port.out.EnrolledChildPort;
 import com.appv4.auth.application.port.out.FacebookOAuthClient;
 import com.appv4.auth.application.port.out.GoogleOAuthClient;
+import com.appv4.auth.application.port.out.AppHoursPort;
 import com.appv4.auth.application.port.out.HumeurAnswerPort;
 import com.appv4.auth.application.port.out.HumeurChoicePort;
 import com.appv4.auth.application.port.out.PasswordResetMailPort;
 import com.appv4.auth.application.port.out.PasswordResetTokenPort;
 import com.appv4.auth.application.port.out.SchoolCatalogPort;
+import com.appv4.auth.application.port.out.SejourPort;
+import com.appv4.auth.application.port.out.SejourQuestionPort;
 import com.appv4.auth.application.port.out.SignupRolePort;
 import com.appv4.auth.application.port.out.TeacherApprovedMailPort;
 import com.appv4.auth.application.port.out.TeacherModerationPort;
@@ -126,8 +132,10 @@ import com.appv4.auth.application.service.SuggestChildInterestsService;
 import com.appv4.auth.application.service.ResetPasswordService;
 import com.appv4.auth.application.service.SignupWithEmailService;
 import com.appv4.auth.application.service.SwitchActiveRoleService;
+import com.appv4.auth.application.service.AppHoursService;
 import com.appv4.auth.application.service.AskChildHumeurService;
 import com.appv4.auth.application.service.ReadParentHumeursService;
+import com.appv4.auth.application.service.SejourService;
 import com.appv4.auth.application.service.HumeurLibraryService;
 import com.appv4.auth.application.service.TeacherModerationService;
 import com.appv4.auth.application.service.ParentProfileService;
@@ -396,8 +404,11 @@ public class AuthConfiguration {
 	LoginChildUseCase loginChildUseCase(
 			ChildLoginPort childLoginPort,
 			PasswordEncoder passwordEncoder,
-			ChildSessionTokenPort childSessionTokenPort) {
-		return new LoginChildService(childLoginPort, passwordEncoder, childSessionTokenPort);
+			ChildSessionTokenPort childSessionTokenPort,
+			java.time.Clock clock,
+			AppHoursPort appHoursPort) {
+		return new LoginChildService(
+				childLoginPort, passwordEncoder, childSessionTokenPort, clock, appHoursPort);
 	}
 
 	/**
@@ -442,10 +453,17 @@ public class AuthConfiguration {
 	}
 
 	/**
-	 * Horloge système (tests peuvent la remplacer). Progression utilise Europe/Paris.
+	 * Horloge système. La progression et la Nuit la lisent en Europe/Paris.
+	 * Le profil test est fixé à 16 h le jour courant, pour qu'une suite lancée
+	 * la nuit puisse encore entrer dans l'app enfant.
 	 */
 	@Bean
-	java.time.Clock clock() {
+	java.time.Clock clock(org.springframework.core.env.Environment environment) {
+		if (environment.matchesProfiles("test")) {
+			java.time.ZoneId paris = com.appv4.auth.application.service.ReadChildProgressService.PROGRESS_ZONE;
+			java.time.LocalDate today = java.time.LocalDate.now(paris);
+			return java.time.Clock.fixed(today.atTime(16, 0).atZone(paris).toInstant(), paris);
+		}
 		return java.time.Clock.systemUTC();
 	}
 
@@ -527,9 +545,10 @@ public class AuthConfiguration {
 			ChildLoginPort childLoginPort,
 			ChildSessionTokenPort childSessionTokenPort,
 			ChildProgressPort childProgressPort,
+			com.appv4.auth.application.port.out.ChildQuestionAttemptPort childQuestionAttemptPort,
 			java.time.Clock clock) {
 		return new ReadChildProgressService(
-				childLoginPort, childSessionTokenPort, childProgressPort, clock);
+				childLoginPort, childSessionTokenPort, childProgressPort, childQuestionAttemptPort, clock);
 	}
 
 	@Bean
@@ -565,6 +584,8 @@ public class AuthConfiguration {
 			ChildSubjectPort childSubjectPort,
 			TeacherQuestionPort teacherQuestionPort,
 			ChildDailyMissionPort childDailyMissionPort,
+			com.appv4.auth.application.port.out.ChildQuestionAttemptPort childQuestionAttemptPort,
+			com.appv4.auth.application.port.out.ChildProgressPort childProgressPort,
 			java.time.Clock clock) {
 		return new ChildDailyMissionService(
 				childLoginPort,
@@ -572,6 +593,8 @@ public class AuthConfiguration {
 				childSubjectPort,
 				teacherQuestionPort,
 				childDailyMissionPort,
+				childQuestionAttemptPort,
+				childProgressPort,
 				clock);
 	}
 
@@ -678,6 +701,15 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Horaires de l'app enfant.
+	 * Seul l'admin les change. Le login et le séjour lisent la même ligne.
+	 */
+	@Bean
+	AppHoursUseCase appHoursUseCase(ActiveRolePort activeRolePort, AppHoursPort appHoursPort) {
+		return new AppHoursService(activeRolePort, appHoursPort);
+	}
+
+	/**
 	 * Demande d'humeur (BACK-69).
 	 * La tendance se lit sur les essais déjà enregistrés. L'horloge est celle du bean.
 	 */
@@ -699,6 +731,62 @@ public class AuthConfiguration {
 	@Bean
 	ReadParentHumeursUseCase readParentHumeursUseCase(ChildPort childPort, HumeurAnswerPort humeurAnswerPort) {
 		return new ReadParentHumeursService(childPort, humeurAnswerPort);
+	}
+
+	/**
+	 * Séjour de l'enfant (BACK-38).
+	 *
+	 * <p><b>Business :</b> les signaux confirment le temps. Le parent lit les libellés.
+	 * Une question jouée compte sur cette question.
+	 * <p><b>Technique :</b> l'horloge du bean fixe l'instant. Le port garde les intervalles.
+	 * Un autre port lit l'énoncé et le nom de matière.
+	 * <p><b>Métier / flow :</b> routes enfant, parent et professeur → ce cas d'usage.
+	 * Le professeur passe par le contrôle de classe déjà utilisé pour ses élèves.
+	 */
+	@Bean
+	SejourUseCase sejourUseCase(
+			com.appv4.auth.application.port.out.ChildSessionTokenPort sessions,
+			com.appv4.auth.application.port.out.ChildLoginPort logins,
+			ChildPort childPort,
+			SejourPort sejourPort,
+			SejourQuestionPort questions,
+			java.time.Clock clock,
+			TeacherStudentsUseCase teacherStudentsUseCase,
+			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
+			AppHoursPort appHoursPort) {
+		return new SejourService(
+				sessions, logins, childPort, sejourPort, clock, questions, teacherStudentsUseCase, childSharePort,
+				appHoursPort);
+	}
+
+	/**
+	 * Suivi parent : créneau, minutes, tendance, formes ratées (BACK-40).
+	 *
+	 * <p><b>Business :</b> le parent qui a la fiche lit ces quatre blocs, rien d'autre.
+	 * <p><b>Technique :</b> l'horloge du bean fixe les fenêtres de 7×24 h.
+	 * <p><b>Métier / flow :</b> {@code GET /api/int/parent/children/{childId}/progress}.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ReadParentProgressUseCase readParentProgressUseCase(
+			ChildPort childPort,
+			com.appv4.auth.application.port.out.ChildProgressPort childProgressPort,
+			com.appv4.auth.application.port.out.ChildQuestionAttemptPort attempts,
+			com.appv4.auth.application.port.out.ChildDailyMissionPort missions,
+			com.appv4.auth.application.port.out.QuestionTextPort questionTexts,
+			SejourUseCase sejourUseCase,
+			AppHoursPort appHoursPort,
+			com.appv4.auth.application.service.question.QuestionFormRegistry questionFormRegistry,
+			java.time.Clock clock) {
+		return new com.appv4.auth.application.service.ReadParentProgressService(
+				childPort,
+				childProgressPort,
+				attempts,
+				missions,
+				questionTexts,
+				sejourUseCase,
+				appHoursPort,
+				questionFormRegistry,
+				clock);
 	}
 
 	@Bean
@@ -917,7 +1005,8 @@ public class AuthConfiguration {
 			ChildAvatarPort childAvatarPort,
 			CharacterAvatarCatalog characterAvatarCatalog,
 			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
-			com.appv4.auth.application.port.out.AuthUserAccountPort authUserAccountPort) {
+			com.appv4.auth.application.port.out.AuthUserAccountPort authUserAccountPort,
+			ChildRankingCasesPort childRankingCasesPort) {
 		return new ParentChildrenService(
 				childPort,
 				schoolCatalogPort,
@@ -928,7 +1017,30 @@ public class AuthConfiguration {
 				characterAvatarCatalog,
 				Clock.systemUTC(),
 				childSharePort,
-				authUserAccountPort);
+				authUserAccountPort,
+				childRankingCasesPort);
+	}
+
+	/**
+	 * Classement de l'enfant (BACK-22).
+	 *
+	 * <p><b>Business :</b> la place vient de l'XP déjà stocké. L'écran ne la recalcule pas.
+	 * <p><b>Technique :</b> même jeton que le profil.
+	 * <p><b>Métier / flow :</b> {@code GET /api/ext/ranking}.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ReadChildRankingUseCase readChildRankingUseCase(
+			com.appv4.auth.application.port.out.ChildSessionTokenPort childSessionTokenPort,
+			com.appv4.auth.application.port.out.ChildRankingRosterPort childRankingRosterPort,
+			ChildRankingCasesPort childRankingCasesPort,
+			com.appv4.auth.application.port.out.ChildAvatarPort childAvatarPort,
+			com.appv4.auth.application.service.CharacterAvatarCatalog characterAvatarCatalog) {
+		return new com.appv4.auth.application.service.ReadChildRankingService(
+				childSessionTokenPort,
+				childRankingRosterPort,
+				childRankingCasesPort,
+				childAvatarPort,
+				characterAvatarCatalog);
 	}
 
 	/**

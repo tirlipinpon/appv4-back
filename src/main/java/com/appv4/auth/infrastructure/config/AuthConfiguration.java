@@ -435,6 +435,28 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Fil d'un Projet ouvert (BACK-85).
+	 *
+	 * <p><b>Business :</b> l'enfant envoie son idée, confirme, puis répond à une question à la fois.
+	 * <p><b>Technique :</b> le guide est le besoin {@code project-dialogue}.
+	 * <p><b>Métier / flow :</b> offre déjà décidée, puis le fil. Le résumé n'est pas ce bean.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.MenerProjetUseCase menerProjetUseCase(
+			com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase,
+			ChildSessionTokenPort childSessionTokenPort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			com.appv4.auth.application.port.out.ProjetSessionPort projetSessionPort,
+			com.appv4.ai.application.port.in.DemanderBesoinUseCase demanderBesoinUseCase) {
+		return new com.appv4.auth.application.service.MenerProjetService(
+				projetOffreUseCase,
+				childSessionTokenPort,
+				projetFichePort,
+				projetSessionPort,
+				demanderBesoinUseCase);
+	}
+
+	/**
 	 * Matières et questions de l'enfant connecté (BACK-15).
 	 */
 	@Bean

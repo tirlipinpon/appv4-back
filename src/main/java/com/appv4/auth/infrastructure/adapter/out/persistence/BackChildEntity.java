@@ -81,6 +81,14 @@ public class BackChildEntity {
 	@Column(name = "daily_limit_minutes")
 	private Integer dailyLimitMinutes;
 
+	/**
+	 * Le parent référent a autorisé l'offre avant les 7 jours.
+	 *
+	 * <p><b>Business :</b> sous 8 ans, ce geste est refusé. Après un Projet créé, on ne le retire plus.
+	 */
+	@Column(name = "project_offer_allowed", nullable = false)
+	private boolean projectOfferAllowed;
+
 	protected BackChildEntity() {
 	}
 
@@ -247,5 +255,17 @@ public class BackChildEntity {
 		if (pinHash != null) {
 			this.pinHash = pinHash;
 		}
+	}
+
+	public Instant getCreatedAt() {
+		return createdAt;
+	}
+
+	public boolean isProjectOfferAllowed() {
+		return projectOfferAllowed;
+	}
+
+	public void setProjectOfferAllowed(boolean projectOfferAllowed) {
+		this.projectOfferAllowed = projectOfferAllowed;
 	}
 }

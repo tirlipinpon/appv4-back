@@ -35,9 +35,14 @@ public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 	public void enregistrer(RouteBesoin route) {
 		BackAiTaskRouteEntity entity = routes.findById(route.code())
 				.orElseGet(() -> new BackAiTaskRouteEntity(
-						route.code(), route.nom(), route.fournisseur(), route.modele(), route.actif()));
+						route.code(),
+						route.nom(),
+						route.fournisseur(),
+						route.modele(),
+						route.actif(),
+						route.consigne()));
 		if (routes.existsById(route.code())) {
-			entity.replace(route.nom(), route.fournisseur(), route.modele(), route.actif());
+			entity.replace(route.nom(), route.fournisseur(), route.modele(), route.actif(), route.consigne());
 		}
 		routes.save(entity);
 	}
@@ -48,6 +53,7 @@ public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 				entity.getLabel(),
 				entity.getProvider(),
 				entity.getModel(),
-				entity.isActive());
+				entity.isActive(),
+				entity.getConsigne());
 	}
 }

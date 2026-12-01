@@ -422,6 +422,77 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Offre d'un Projet (BACK-70).
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase(
+			ChildSessionTokenPort childSessionTokenPort,
+			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			java.time.Clock clock) {
+		return new com.appv4.auth.application.service.ProjetOffreService(
+				childSessionTokenPort, childSharePort, projetFichePort, clock);
+	}
+
+	/**
+	 * Fil d'un Projet ouvert (BACK-85, BACK-86, BACK-87).
+	 *
+	 * <p><b>Business :</b> l'enfant précise, valide, puis accepte ou refuse l'image.
+	 * <p><b>Technique :</b> {@code project-dialogue} puis {@code project-image}.
+	 * <p><b>Métier / flow :</b> offre → fil → résumé → image éventuelle.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.MenerProjetUseCase menerProjetUseCase(
+			com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase,
+			ChildSessionTokenPort childSessionTokenPort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			com.appv4.auth.application.port.out.ProjetSessionPort projetSessionPort,
+			com.appv4.ai.application.port.in.DemanderBesoinUseCase demanderBesoinUseCase,
+			com.appv4.auth.application.port.out.ChildProgressPort childProgressPort,
+			com.appv4.auth.application.port.out.ProjetImagePort projetImagePort,
+			com.appv4.auth.application.port.out.ProjetMessagePort projetMessagePort) {
+		return new com.appv4.auth.application.service.MenerProjetService(
+				projetOffreUseCase,
+				childSessionTokenPort,
+				projetFichePort,
+				projetSessionPort,
+				demanderBesoinUseCase,
+				childProgressPort,
+				projetImagePort,
+				projetMessagePort);
+	}
+
+	/**
+	 * Arrêt et validation d'un Projet (BACK-88).
+	 *
+	 * <p><b>Business :</b> le référent arrête l'ouvert ou valide un fini une fois.
+	 * <p><b>Technique :</b> badge {@code projets_valides} + 50 XP.
+	 * <p><b>Métier / flow :</b> JWT parent → décision → badge / progression.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.DeciderProjetUseCase deciderProjetUseCase(
+			com.appv4.auth.application.port.in.ProjetOffreUseCase projetOffreUseCase,
+			com.appv4.auth.application.port.out.ChildSharePort childSharePort,
+			com.appv4.auth.application.port.out.ProjetFichePort projetFichePort,
+			com.appv4.auth.application.port.out.ProjetSessionPort projetSessionPort,
+			com.appv4.auth.application.port.out.ProjetImagePort projetImagePort,
+			com.appv4.auth.application.port.out.ProjetMessagePort projetMessagePort,
+			com.appv4.auth.application.port.out.AuthUserAccountPort authUserAccountPort,
+			com.appv4.auth.application.service.ChildBadgeProgress childBadgeProgress,
+			com.appv4.auth.application.port.out.ChildProgressPort childProgressPort) {
+		return new com.appv4.auth.application.service.DeciderProjetService(
+				projetOffreUseCase,
+				childSharePort,
+				projetFichePort,
+				projetSessionPort,
+				projetImagePort,
+				projetMessagePort,
+				authUserAccountPort,
+				childBadgeProgress,
+				childProgressPort);
+	}
+
+	/**
 	 * Matières et questions de l'enfant connecté (BACK-15).
 	 */
 	@Bean

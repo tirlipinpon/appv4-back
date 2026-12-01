@@ -19,6 +19,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import com.appv4.ai.application.port.in.ConnexionModeleUseCase;
+import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
 import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
 import com.appv4.auth.application.AppHours;
 import com.appv4.auth.application.port.out.ActiveRolePort;
@@ -312,6 +313,12 @@ public class TestProfileConfiguration {
 	@Bean
 	ReglerBesoinUseCase reglerBesoinUseCase() {
 		return mock(ReglerBesoinUseCase.class, withSettings().strictness(Strictness.LENIENT));
+	}
+
+	/** Guide d'un Projet (BACK-85). Pas d'appel fournisseur dans les tests web. */
+	@Bean
+	DemanderBesoinUseCase demanderBesoinUseCase() {
+		return mock(DemanderBesoinUseCase.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
 	/**

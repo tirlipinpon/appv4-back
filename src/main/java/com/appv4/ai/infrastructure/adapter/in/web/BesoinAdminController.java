@@ -98,6 +98,19 @@ public class BesoinAdminController {
 		return ResponseEntity.ok(route(suivi));
 	}
 
+	@PutMapping("/routes/{taskCode}/consigne")
+	@Operation(operationId = "setAiRouteConsigne", summary = "Enregistrer la consigne d'un besoin")
+	public ResponseEntity<RouteResponse> consigne(
+			@AuthenticationPrincipal AuthenticatedUser principal,
+			@PathVariable String taskCode,
+			@RequestBody ConsigneRequest request) {
+		RouteBesoin suivi = besoins.enregistrerConsigne(
+				CurrentAuth.require(principal).userId(),
+				taskCode,
+				request.consigne());
+		return ResponseEntity.ok(route(suivi));
+	}
+
 	@GetMapping("/usage")
 	@Operation(operationId = "readAiUsage", summary = "Lire la consommation d'une période UTC")
 	public ResponseEntity<UsageResponse> usage(
@@ -121,7 +134,8 @@ public class BesoinAdminController {
 	}
 
 	private static RouteResponse route(RouteBesoin route) {
-		return new RouteResponse(route.code(), route.nom(), route.fournisseur(), route.modele(), route.actif());
+		return new RouteResponse(
+				route.code(), route.nom(), route.fournisseur(), route.modele(), route.actif(), route.consigne());
 	}
 
 	private static UsageLineResponse ligne(LigneUsage ligne) {
@@ -157,7 +171,11 @@ public class BesoinAdminController {
 	public record ActiveRouteRequest(Boolean active) {
 	}
 
-	public record RouteResponse(String code, String label, String provider, String model, boolean active) {
+	public record ConsigneRequest(String consigne) {
+	}
+
+	public record RouteResponse(
+			String code, String label, String provider, String model, boolean active, String consigne) {
 	}
 
 	public record RoutesResponse(List<RouteResponse> routes, List<String> providers) {

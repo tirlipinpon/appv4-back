@@ -96,7 +96,8 @@ class ChildBadgesTest {
 				"Jours d'affilée",
 				"Jours joués",
 				"Missions terminées",
-				"Leçons finies");
+				"Leçons finies",
+				"Projets validés");
 
 		clock.plusMinutes(5);
 		marks.put(1L, new StoredMark(QuestionMark.YELLOW, 7));
@@ -116,7 +117,7 @@ class ChildBadgesTest {
 		badges.noteLessonEmptied(7L);
 
 		ChildBadgesView view = badges.badges("lea");
-		Badge lesson = view.badges().get(view.badges().size() - 1);
+		Badge lesson = view.badges().get(view.badges().size() - 2);
 		assertThat(lesson.name()).isEqualTo("Leçons finies");
 		assertThat(lesson.level()).isEqualTo(1);
 		assertThat(lesson.retainedValue()).isEqualTo(1);
@@ -126,7 +127,7 @@ class ChildBadgesTest {
 	}
 
 	@Test
-	void sansEtoileLaCollectionMontreDixBadgesAZero() {
+	void sansEtoileLaCollectionMontreOnzeBadgesAZero() {
 		ChildBadgesView view = badges.badges("lea");
 
 		assertThat(view.badges()).extracting(Badge::name).containsExactly(
@@ -139,7 +140,8 @@ class ChildBadgesTest {
 				"Jours d'affilée",
 				"Jours joués",
 				"Missions terminées",
-				"Leçons finies");
+				"Leçons finies",
+				"Projets validés");
 		Badge stars = view.badges().get(2);
 		assertThat(stars.level()).isZero();
 		assertThat(stars.retainedValue()).isZero();
@@ -148,6 +150,7 @@ class ChildBadgesTest {
 		assertThat(view.badges().get(3).nextThreshold()).isEqualTo(1);
 		assertThat(view.badges().get(7).nextThreshold()).isEqualTo(3);
 		assertThat(view.badges().get(8).nextThreshold()).isEqualTo(1);
+		assertThat(view.badges().get(10).nextThreshold()).isEqualTo(1);
 		assertThat(view.gainedToday()).isEmpty();
 		assertThat(view.notice()).isNull();
 	}

@@ -90,8 +90,22 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 	public LectureBesoins lire(long callerId) {
 		exigerAdmin(callerId);
 		poserLeDepartSiVide();
+		BesoinsProjet.assurer(routes, depart);
 		List<String> maisons = fournisseurs.keySet().stream().sorted().toList();
 		return new LectureBesoins(routes.toutes(), maisons);
+	}
+
+	@Override
+	public RouteBesoin enregistrerConsigne(long callerId, String code, String consigne) {
+		exigerAdmin(callerId);
+		poserLeDepartSiVide();
+		BesoinsProjet.assurer(routes, depart);
+		RouteBesoin actuel = exigerRoute(code);
+		String texte = consigne == null ? "" : consigne.trim();
+		RouteBesoin suivant = new RouteBesoin(
+				actuel.code(), actuel.nom(), actuel.fournisseur(), actuel.modele(), actuel.actif(), texte);
+		routes.enregistrer(suivant);
+		return suivant;
 	}
 
 	@Override
@@ -144,7 +158,8 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 			throw new BesoinIaException(MODELE_TROP_LONG);
 		}
 		exigerFournisseur(maison);
-		RouteBesoin suivant = new RouteBesoin(actuel.code(), actuel.nom(), maison, nomModele, actuel.actif());
+		RouteBesoin suivant = new RouteBesoin(
+				actuel.code(), actuel.nom(), maison, nomModele, actuel.actif(), actuel.consigne());
 		routes.enregistrer(suivant);
 		noterChangement(callerId, suivant, actuel.fournisseur(), actuel.modele(), maison, nomModele);
 		return suivant;
@@ -156,7 +171,12 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		poserLeDepartSiVide();
 		RouteBesoin actuel = exigerRoute(code);
 		RouteBesoin suivant = new RouteBesoin(
-				actuel.code(), actuel.nom(), actuel.fournisseur(), actuel.modele(), actif);
+				actuel.code(),
+				actuel.nom(),
+				actuel.fournisseur(),
+				actuel.modele(),
+				actif,
+				actuel.consigne());
 		routes.enregistrer(suivant);
 		return suivant;
 	}

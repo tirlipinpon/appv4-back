@@ -123,6 +123,17 @@ class ConnexionModeleServiceTest {
 			return Optional.ofNullable(rows.get(id));
 		}
 
+		@Override
+		public Optional<Secrete> trouverParCouple(String fournisseur, String modele) {
+			Secrete derniere = null;
+			for (Secrete row : rows.values()) {
+				if (row.fournisseur().equals(fournisseur) && row.modele().equals(modele)) {
+					derniere = row;
+				}
+			}
+			return Optional.ofNullable(derniere);
+		}
+
 		private String cleDe(long id) {
 			return rows.get(id).cle();
 		}

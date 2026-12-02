@@ -44,7 +44,8 @@ import com.appv4.auth.application.port.out.AuthUserAccountPort;
  * Branche le module IA (BACK-30).
  *
  * <p><b>Business :</b> au premier démarrage, les trois besoins partent sur le modèle de la config.
- * <p><b>Technique :</b> la clé OpenAI vient de l'environnement. Elle n'est pas dans le dépôt.
+ * <p><b>Technique :</b> l'appel d'un besoin lit la clé de la connexion (BACK-90).
+ * La clé env reste un secours éventuel de l'adaptateur, pas la source du besoin.
  * Les beans qui lisent Postgres sont {@code !test} : un {@code ConditionalOnBean} sur un
  * dépôt JPA est évalué avant que Spring Data n'enregistre ce dépôt, et le service manque au démarrage.
  * <p><b>Métier / flow :</b> profil réel → dépôts JPA → services. Profil test → faux port dans la config de test.
@@ -74,11 +75,18 @@ public class AiConfiguration {
 	@Profile("!test")
 	DemanderBesoinUseCase demanderBesoinUseCase(
 			RouteBesoinPort routes,
+			BackAiConnectionJpaRepository connexions,
 			List<FournisseurIaPort> fournisseurs,
 			AiProperties properties,
 			UsageBesoinPort usage,
 			Clock clock) {
-		return new DemanderBesoinService(routes, fournisseurs, properties.depart(), usage, clock);
+		return new DemanderBesoinService(
+				routes,
+				new ConnexionModelePersistenceAdapter(connexions),
+				fournisseurs,
+				properties.depart(),
+				usage,
+				clock);
 	}
 
 	@Bean

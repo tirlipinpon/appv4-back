@@ -19,6 +19,12 @@ public interface ConnexionModelePort {
 
 	Optional<Secrete> trouver(long id);
 
+	/**
+	 * Clé de la connexion la plus récente pour ce couple fournisseur / modèle.
+	 * Sert l'appel d'un besoin réglé sur ce couple (BACK-90).
+	 */
+	Optional<Secrete> trouverParCouple(String fournisseur, String modele);
+
 	record Secrete(long id, String fournisseur, String modele, String cle) {
 	}
 }

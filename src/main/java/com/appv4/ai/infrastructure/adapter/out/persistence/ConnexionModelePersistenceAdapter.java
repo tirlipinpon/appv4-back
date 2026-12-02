@@ -39,4 +39,10 @@ public class ConnexionModelePersistenceAdapter implements ConnexionModelePort {
 		return connexions.findById(id)
 				.map(row -> new Secrete(row.getId(), row.getProvider(), row.getModel(), row.getApiKey()));
 	}
+
+	@Override
+	public Optional<Secrete> trouverParCouple(String fournisseur, String modele) {
+		return connexions.findFirstByProviderAndModelOrderByIdDesc(fournisseur, modele)
+				.map(row -> new Secrete(row.getId(), row.getProvider(), row.getModel(), row.getApiKey()));
+	}
 }

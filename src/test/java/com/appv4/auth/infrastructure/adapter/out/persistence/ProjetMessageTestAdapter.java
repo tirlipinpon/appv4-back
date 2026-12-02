@@ -20,4 +20,9 @@ public class ProjetMessageTestAdapter implements ProjetMessagePort {
 	public List<String> bodies(long projectId) {
 		return List.of();
 	}
+
+	@Override
+	public List<Ligne> lignes(long projectId) {
+		return List.of();
+	}
 }

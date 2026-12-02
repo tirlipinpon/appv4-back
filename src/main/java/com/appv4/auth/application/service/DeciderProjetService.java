@@ -155,7 +155,9 @@ public class DeciderProjetService implements DeciderProjetUseCase {
 					pack(open),
 					null,
 					encode(images.list(open.id())),
-					List.copyOf(messages.bodies(open.id())));
+					List.copyOf(messages.bodies(open.id())),
+					open.createdAt(),
+					open.shownIdea());
 		}
 		List<Clos> clos = sessions.findClosed(childId).stream()
 				.map(session -> new Clos(
@@ -165,7 +167,9 @@ public class DeciderProjetService implements DeciderProjetUseCase {
 						encode(images.list(session.id())),
 						List.copyOf(messages.bodies(session.id())),
 						session.stopPhrase().isEmpty() ? null : session.stopPhrase(),
-						session.validated()))
+						session.validated(),
+						session.createdAt(),
+						session.shownIdea()))
 				.toList();
 		return new ProjetVue(true, ouvert == null && lecture.offer(), ouvert, clos);
 	}

@@ -1,5 +1,6 @@
 package com.appv4.auth.infrastructure.adapter.in.web;
 
+import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -12,6 +13,10 @@ import com.appv4.auth.application.port.in.ProjetOffreUseCase.ProjetLecture;
 
 /**
  * Lecture du Projet. Sous 8 ans, seul {@code visible} part : l'écran ne dessine pas de Projet.
+ *
+ * <p><b>Business :</b> chaque Projet porte sa date de création, son statut en clair et son idée si elle existe.
+ * <p><b>Technique :</b> {@code createdAt} vient de la ligne. Les libellés viennent de {@link ProjetTextes}.
+ * <p><b>Métier / flow :</b> même forme pour l'enfant et pour le parent.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<ClosFil> closed) {
@@ -27,7 +32,12 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 			PackFil pack,
 			String notice,
 			List<String> images,
-			List<String> messages) {
+			List<String> messages,
+			Instant createdAt,
+			String idea,
+			String stateLabel,
+			String stepLabel,
+			String attenduLabel) {
 	}
 
 	public record ClosFil(
@@ -37,7 +47,10 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 			List<String> images,
 			List<String> messages,
 			String stopPhrase,
-			Boolean validated) {
+			Boolean validated,
+			Instant createdAt,
+			String idea,
+			String stateLabel) {
 	}
 
 	public record PackFil(
@@ -76,7 +89,12 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 				pack(open.pack()),
 				open.notice(),
 				emptyToNull(open.images()),
-				emptyToNull(open.messages()));
+				emptyToNull(open.messages()),
+				open.createdAt(),
+				blankToNull(open.idea()),
+				ProjetTextes.etat("ouvert"),
+				ProjetTextes.etape(open.step()),
+				ProjetTextes.attendu(open.attendu()));
 	}
 
 	private static ClosFil clos(Clos clos) {
@@ -87,7 +105,10 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 				emptyToNull(clos.images()),
 				emptyToNull(clos.messages()),
 				clos.stopPhrase(),
-				clos.validated());
+				clos.validated(),
+				clos.createdAt(),
+				blankToNull(clos.idea()),
+				ProjetTextes.etat(clos.state()));
 	}
 
 	private static PackFil pack(Pack pack) {
@@ -99,5 +120,9 @@ public record ProjetResponse(boolean visible, Boolean offer, Fil open, List<Clos
 
 	private static List<String> emptyToNull(List<String> values) {
 		return values == null || values.isEmpty() ? null : values;
+	}
+
+	private static String blankToNull(String value) {
+		return value == null || value.isBlank() ? null : value;
 	}
 }

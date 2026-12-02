@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -61,6 +62,12 @@ class MenerProjetServiceTest {
 			RESUME: Un jeu dans un parc.
 			IMAGE: non""";
 
+	private static final String PLAN = """
+			PLAN: 1. Choisis un parc avec un adulte.
+			2. Prépare les indices sur des papiers.
+			3. Cache les indices dans le parc.
+			4. Invite un ami à jouer.""";
+
 	private static final String PAQUET_IMAGE = """
 			IDEE: Un jeu
 			CHOIX: Dans un parc
@@ -101,6 +108,9 @@ class MenerProjetServiceTest {
 			String dernier = messages.get(messages.size() - 1).texte();
 			if (dernier.toLowerCase().contains("arme")) {
 				return new ReponseIa("openai", "m", "TEXTE: Dis-moi un autre projet.\nMARQUE: dangereux", null);
+			}
+			if (system.contains("ETAPE: plan") || system.contains("PLAN:")) {
+				return new ReponseIa("openai", "m", PLAN, null);
 			}
 			if (system.contains("resume")) {
 				return new ReponseIa("openai", "m", PAQUET, null);
@@ -165,7 +175,10 @@ class MenerProjetServiceTest {
 		assertThat(verif.attendu()).isEqualTo("oui-non");
 		ArgumentCaptor<List<MessageIa>> captor = captor();
 		verify(guide).demander(eq("project-dialogue"), captor.capture());
-		assertThat(captor.getValue().get(0).texte()).isEqualTo("AGE: 9\nETAPE: reformulation");
+		assertThat(captor.getValue().get(0).texte())
+				.startsWith("AGE: 9\nETAPE: reformulation\n")
+				.contains("TEXTE:")
+				.contains("MARQUE:");
 		assertThat(captor.getValue().get(1)).isEqualTo(new MessageIa("user", "Je veux un jeu."));
 	}
 
@@ -187,6 +200,56 @@ class MenerProjetServiceTest {
 	}
 
 	@Test
+	void ouiRecupereDesBoutonsApresUnChoixIncomplet() {
+		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
+			List<MessageIa> messages = invocation.getArgument(1);
+			if (messages.get(0).texte().contains("reformulation")) {
+				return new ReponseIa("openai", "m", REFORMULE, null);
+			}
+			boolean rappel = messages.stream().anyMatch(m -> m.texte().contains("Format invalide"));
+			if (rappel) {
+				return new ReponseIa("openai", "m", QUESTION, null);
+			}
+			return new ReponseIa("openai", "m", """
+					TEXTE: Quelle taille ?
+					ATTENDU: choix
+					MARQUE: avancee
+					AUTRE: oui""", null);
+		});
+		service.creer("jeton");
+		service.repondre("jeton", "Je veux un jeu.");
+
+		Ouvert choix = service.repondre("jeton", "oui").open();
+
+		assertThat(choix.step()).isEqualTo("choix");
+		assertThat(choix.attendu()).isEqualTo("choix");
+		assertThat(choix.options()).containsExactly("Dans un parc", "À la maison");
+	}
+
+	@Test
+	void ouiAvanceEnLibreSiLeModeleIgnoreLesChoix() {
+		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
+			List<MessageIa> messages = invocation.getArgument(1);
+			if (messages.get(0).texte().contains("reformulation")) {
+				return new ReponseIa("openai", "m", REFORMULE, null);
+			}
+			return new ReponseIa("openai", "m", """
+					TEXTE: Quelle taille aura ta cabane ?
+					ATTENDU: libre
+					MARQUE: avancee""", null);
+		});
+		service.creer("jeton");
+		service.repondre("jeton", "Je veux un jeu.");
+
+		Ouvert choix = service.repondre("jeton", "oui").open();
+
+		assertThat(choix.step()).isEqualTo("choix");
+		assertThat(choix.question()).isEqualTo("Quelle taille aura ta cabane ?");
+		assertThat(choix.attendu()).isEqualTo("libre");
+		assertThat(choix.options()).isEmpty();
+	}
+
+	@Test
 	void unChoixEstGardeEtLaQuestionSuivanteArrive() {
 		ouvrirLesChoix();
 
@@ -197,7 +260,7 @@ class MenerProjetServiceTest {
 	}
 
 	@Test
-	void unBoutonInconnuNeChangeRien() {
+	void unTexteHorsBoutonEstGardeGraceAuChampLibre() {
 		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
 			List<MessageIa> messages = invocation.getArgument(1);
 			if (messages.get(0).texte().contains("reformulation")) {
@@ -212,11 +275,27 @@ class MenerProjetServiceTest {
 		});
 		ouvrirLesChoix();
 
-		Ouvert reste = service.repondre("jeton", "Sur la lune").open();
+		Ouvert suivant = service.repondre("jeton", "Sur la lune").open();
 
-		assertThat(reste.choices()).isEmpty();
-		assertThat(reste.question()).isEqualTo("Où ?");
-		assertThat(sessions.of(7L).noProgress()).isZero();
+		assertThat(suivant.choices()).containsExactly("Sur la lune");
+		assertThat(suivant.question()).isEqualTo("Où ?");
+		assertThat(sessions.of(7L).autre()).isTrue();
+	}
+
+	@Test
+	void leGuideRecoitLHistoriqueDesTours() {
+		ouvrirLesChoix();
+		clearInvocations(guide);
+		when(guide.demander(eq("project-dialogue"), any())).thenReturn(
+				new ReponseIa("openai", "m", QUESTION, null));
+
+		service.repondre("jeton", "Dans un parc");
+
+		ArgumentCaptor<List<MessageIa>> captor = captor();
+		verify(guide).demander(eq("project-dialogue"), captor.capture());
+		List<MessageIa> fil = captor.getValue();
+		assertThat(fil).anyMatch(m -> "assistant".equals(m.role()) && "Où ?".equals(m.texte()));
+		assertThat(fil).anyMatch(m -> "user".equals(m.role()) && "Dans un parc".equals(m.texte()));
 	}
 
 	@Test
@@ -378,7 +457,7 @@ class MenerProjetServiceTest {
 	}
 
 	@Test
-	void validerGardeLePaquetEtTerminerPasseEnFini() {
+	void validerGardeLePaquetEtTerminerProposeUnPlanPuisOkFinit() {
 		ouvrirLesChoix();
 		service.repondre("jeton", "Dans un parc");
 
@@ -388,34 +467,57 @@ class MenerProjetServiceTest {
 				new Pack("Un jeu", List.of("Dans un parc"), "Un jeu dans un parc.", false, ""));
 		assertThat(resume.question()).isEqualTo("Un jeu dans un parc.");
 
-		ProjetVue fini = service.repondre("jeton", "terminer");
+		Ouvert plan = service.repondre("jeton", "terminer").open();
+		assertThat(plan.step()).isEqualTo("plan");
+		assertThat(plan.attendu()).isEqualTo("ok");
+		assertThat(plan.question()).contains("Prépare les indices");
+		assertThat(plan.pack().resume()).contains("Prépare les indices");
+
+		ProjetVue fini = service.repondre("jeton", "ok");
 		assertThat(fini.open()).isNull();
 		assertThat(fini.closed()).hasSize(1);
 		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
-		assertThat(fini.closed().get(0).pack().resume()).isEqualTo("Un jeu dans un parc.");
+		assertThat(fini.closed().get(0).pack().resume()).contains("Prépare les indices");
 
 		ProjetVue relu = service.lire("jeton");
-		assertThat(relu.closed().get(0).pack().resume()).isEqualTo("Un jeu dans un parc.");
-		verify(guide, times(4)).demander(eq("project-dialogue"), any());
+		assertThat(relu.closed().get(0).pack().resume()).contains("Prépare les indices");
+		verify(guide, times(5)).demander(eq("project-dialogue"), any());
 	}
 
 	@Test
-	void unPaquetIncompletLaisseLesQuestions() {
+	void leGuideRecoitLHistoriqueQuandIlPrepareLePlan() {
+		ouvrirLesChoix();
+		service.repondre("jeton", "Dans un parc");
+		service.repondre("jeton", "valider");
+		clearInvocations(guide);
+		when(guide.demander(eq("project-dialogue"), any())).thenReturn(new ReponseIa("openai", "m", PLAN, null));
+
+		service.repondre("jeton", "terminer");
+
+		ArgumentCaptor<List<MessageIa>> captor = captor();
+		verify(guide).demander(eq("project-dialogue"), captor.capture());
+		assertThat(captor.getValue().get(0).texte()).contains("ETAPE: plan");
+		assertThat(captor.getValue()).anyMatch(m -> "user".equals(m.role()) && "Dans un parc".equals(m.texte()));
+	}
+
+	@Test
+	void unPaquetIncompletUtiliseIdeeEtChoixDejaGardees() {
 		ouvrirLesChoix();
 		service.repondre("jeton", "Dans un parc");
 		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
 			List<MessageIa> messages = invocation.getArgument(1);
 			if (messages.get(0).texte().contains("resume")) {
-				return new ReponseIa("openai", "m", "RESUME: trop court\nIMAGE: non", null);
+				return new ReponseIa("openai", "m", "RESUME: Un jeu dans un parc.\nIMAGE: non", null);
 			}
 			return new ReponseIa("openai", "m", QUESTION, null);
 		});
 
-		Ouvert reste = service.repondre("jeton", "valider").open();
+		Ouvert resume = service.repondre("jeton", "valider").open();
 
-		assertThat(reste.step()).isEqualTo("choix");
-		assertThat(reste.pack()).isNull();
-		assertThat(sessions.of(7L).hasPack()).isFalse();
+		assertThat(resume.step()).isEqualTo("resume");
+		assertThat(resume.pack()).isNotNull();
+		assertThat(resume.pack().resume()).isEqualTo("Un jeu dans un parc.");
+		assertThat(sessions.of(7L).hasPack()).isTrue();
 	}
 
 	@Test
@@ -430,7 +532,8 @@ class MenerProjetServiceTest {
 
 		service.repondre("jeton", "À la maison");
 		service.repondre("jeton", "valider");
-		ProjetVue fini = service.repondre("jeton", "terminer");
+		service.repondre("jeton", "terminer");
+		ProjetVue fini = service.repondre("jeton", "ok");
 		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
 	}
 
@@ -461,17 +564,21 @@ class MenerProjetServiceTest {
 	}
 
 	@Test
-	void creerGardeUnWebpEtPasserFinitSansOctet() {
+	void creerGardeUnWebpEtPasserProposeUnPlanPuisOkFinit() {
 		paquetAvecImage();
 		ouvrirLesChoix();
 		service.repondre("jeton", "Dans un parc");
 		service.repondre("jeton", "valider");
 
-		ProjetVue fini = service.repondre("jeton", "creer");
+		Ouvert apresCreer = service.repondre("jeton", "creer").open();
+		assertThat(apresCreer.step()).isEqualTo("plan");
+		assertThat(apresCreer.images()).containsExactly(WEBP_B64);
+		verify(guide).demander(eq("project-image"), any());
+		ProjetVue fini = service.repondre("jeton", "ok");
 		assertThat(fini.open()).isNull();
 		assertThat(fini.closed().get(0).state()).isEqualTo("fini");
 		assertThat(fini.closed().get(0).images()).containsExactly(WEBP_B64);
-		verify(guide).demander(eq("project-image"), any());
+		assertThat(fini.closed().get(0).pack().resume()).contains("Prépare les indices");
 
 		sessions.clear();
 		images.clear();
@@ -479,7 +586,10 @@ class MenerProjetServiceTest {
 		ouvrirLesChoix();
 		service.repondre("jeton", "Dans un parc");
 		service.repondre("jeton", "valider");
-		ProjetVue passe = service.repondre("jeton", "passer");
+		Ouvert apresPasser = service.repondre("jeton", "passer").open();
+		assertThat(apresPasser.step()).isEqualTo("plan");
+		assertThat(apresPasser.images()).isEmpty();
+		ProjetVue passe = service.repondre("jeton", "ok");
 		assertThat(passe.closed().get(0).images()).isEmpty();
 		verify(guide, times(1)).demander(eq("project-image"), any());
 	}
@@ -535,6 +645,9 @@ class MenerProjetServiceTest {
 		when(guide.demander(eq("project-dialogue"), any())).thenAnswer(invocation -> {
 			List<MessageIa> messages = invocation.getArgument(1);
 			String system = messages.get(0).texte();
+			if (system.contains("ETAPE: plan") || system.contains("PLAN:")) {
+				return new ReponseIa("openai", "m", PLAN, null);
+			}
 			if (system.contains("resume")) {
 				return new ReponseIa("openai", "m", PAQUET_IMAGE, null);
 			}
@@ -643,15 +756,23 @@ class MenerProjetServiceTest {
 
 	private static final class MemoryMessages implements ProjetMessagePort {
 
-		private final Map<Long, List<String>> rows = new HashMap<>();
+		private final Map<Long, List<Ligne>> rows = new HashMap<>();
 
 		@Override
 		public void add(long projectId, String role, String body) {
-			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(body);
+			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(new Ligne(role, body));
 		}
 
 		@Override
 		public List<String> bodies(long projectId) {
+			return lignes(projectId).stream()
+					.filter(ligne -> "notice".equals(ligne.role()))
+					.map(Ligne::body)
+					.toList();
+		}
+
+		@Override
+		public List<Ligne> lignes(long projectId) {
 			return List.copyOf(rows.getOrDefault(projectId, List.of()));
 		}
 

@@ -148,6 +148,7 @@ public class BackChildProjectEntity {
 		session.packProposition(packProposition);
 		session.stopPhrase(stopPhrase);
 		session.validated(validated);
+		session.createdAt(createdAt);
 		return session;
 	}
 

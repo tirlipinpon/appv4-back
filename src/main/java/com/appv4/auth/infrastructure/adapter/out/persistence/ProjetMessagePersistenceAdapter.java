@@ -10,7 +10,7 @@ import com.appv4.auth.application.port.out.ProjetMessagePort;
 /**
  * Messages du fil (BACK-87).
  *
- * <p><b>Business :</b> un refus d'image reste visible.
+ * <p><b>Business :</b> un refus d'image reste visible ; le guide lit aussi les tours Q/R.
  * <p><b>Technique :</b> {@code back_child_project_messages}. Absent du profil {@code test}.
  */
 @Component
@@ -30,8 +30,16 @@ public class ProjetMessagePersistenceAdapter implements ProjetMessagePort {
 
 	@Override
 	public List<String> bodies(long projectId) {
+		return lignes(projectId).stream()
+				.filter(ligne -> "notice".equals(ligne.role()))
+				.map(Ligne::body)
+				.toList();
+	}
+
+	@Override
+	public List<Ligne> lignes(long projectId) {
 		return messages.findByProjectIdOrderByIdAsc(projectId).stream()
-				.map(BackChildProjectMessageEntity::body)
+				.map(entity -> new Ligne(entity.role(), entity.body()))
 				.toList();
 	}
 }

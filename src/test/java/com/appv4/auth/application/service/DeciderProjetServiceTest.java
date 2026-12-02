@@ -73,6 +73,7 @@ class DeciderProjetServiceTest {
 	void arreterPoseLaPhraseEtRefuseUnSecondCoup() {
 		Session open = sessions.create(7L, "idée");
 		open.idea("jeu");
+		open.createdAt(Instant.parse("2026-12-01T08:15:00Z"));
 		sessions.save(open);
 
 		ProjetVue vue = service.arreter(1L, "parent", 7L);
@@ -81,6 +82,8 @@ class DeciderProjetServiceTest {
 		assertThat(vue.closed()).hasSize(1);
 		assertThat(vue.closed().get(0).state()).isEqualTo("arrete");
 		assertThat(vue.closed().get(0).stopPhrase()).isEqualTo("Arrêté par Camille.");
+		assertThat(vue.closed().get(0).createdAt()).isEqualTo(Instant.parse("2026-12-01T08:15:00Z"));
+		assertThat(vue.closed().get(0).idea()).isEqualTo("jeu");
 		assertThatThrownBy(() -> service.arreter(1L, "parent", 7L))
 				.isInstanceOf(AuthDomainException.class)
 				.hasMessage(DeciderProjetService.PAS_OUVERT);
@@ -212,15 +215,23 @@ class DeciderProjetServiceTest {
 
 	private static final class MemoryMessages implements ProjetMessagePort {
 
-		private final Map<Long, List<String>> rows = new HashMap<>();
+		private final Map<Long, List<Ligne>> rows = new HashMap<>();
 
 		@Override
 		public void add(long projectId, String role, String body) {
-			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(body);
+			rows.computeIfAbsent(projectId, key -> new ArrayList<>()).add(new Ligne(role, body));
 		}
 
 		@Override
 		public List<String> bodies(long projectId) {
+			return lignes(projectId).stream()
+					.filter(ligne -> "notice".equals(ligne.role()))
+					.map(Ligne::body)
+					.toList();
+		}
+
+		@Override
+		public List<Ligne> lignes(long projectId) {
 			return List.copyOf(rows.getOrDefault(projectId, List.of()));
 		}
 	}

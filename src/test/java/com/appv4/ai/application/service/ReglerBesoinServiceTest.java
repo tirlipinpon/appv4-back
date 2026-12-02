@@ -12,7 +12,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +24,10 @@ import com.appv4.ai.application.BesoinIaException;
 import com.appv4.ai.application.CumulJour;
 import com.appv4.ai.application.LectureBesoins;
 import com.appv4.ai.application.LectureUsage;
+import com.appv4.ai.application.ConnexionModele;
 import com.appv4.ai.application.port.out.ChangementEnregistre;
+import com.appv4.ai.application.port.out.ConnexionModelePort;
+import com.appv4.ai.application.port.out.ConnexionModelePort.Secrete;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.HistoriqueBesoinPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
@@ -41,6 +46,7 @@ class ReglerBesoinServiceTest {
 	private final UsageBesoinPort usage = mock(UsageBesoinPort.class);
 	private final FournisseurIaPort openai = mock(FournisseurIaPort.class);
 	private final RoutesMemoire routes = new RoutesMemoire();
+	private final ConnexionsMemoire connexions = new ConnexionsMemoire();
 	private final HistoriqueMemoire historique = new HistoriqueMemoire();
 	private ReglerBesoinService service;
 
@@ -55,6 +61,7 @@ class ReglerBesoinServiceTest {
 				routes,
 				historique,
 				usage,
+				connexions,
 				List.of(openai),
 				List.of(new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true)),
 				Clock.fixed(PARIS_MINUIT_TRENTE, ZoneOffset.UTC));
@@ -64,22 +71,25 @@ class ReglerBesoinServiceTest {
 	void laLecturePoseLeBesoinDeDepartEtLeFournisseurQuiAUnAdaptateur() {
 		LectureBesoins lu = service.lire(1L);
 
+		String avertissement = RepliBesoin.plusAucune("openai", "depart");
 		assertThat(lu.besoins()).containsExactly(
-				new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true),
+				new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true, "", avertissement),
 				new RouteBesoin(
 						"project-dialogue",
 						"Guider un projet",
 						"openai",
 						"depart",
 						true,
-						com.appv4.ai.application.ConsigneProjet.DIALOGUE),
+						com.appv4.ai.application.ConsigneProjet.DIALOGUE,
+						avertissement),
 				new RouteBesoin(
 						"project-image",
 						"Illustrer un projet",
 						"openai",
 						"depart",
 						true,
-						com.appv4.ai.application.ConsigneProjet.IMAGE));
+						com.appv4.ai.application.ConsigneProjet.IMAGE,
+						avertissement));
 		assertThat(lu.fournisseurs()).containsExactly("openai");
 	}
 
@@ -96,6 +106,7 @@ class ReglerBesoinServiceTest {
 
 	@Test
 	void creerUnBesoinGardeLeCodeEtNoteLHistorique() {
+		connexions.reussie("openai", "depart");
 		service.lire(1L);
 
 		RouteBesoin cree = service.creer(1L, "projet", " Créer un projet ", "openai", " depart ");
@@ -139,7 +150,20 @@ class ReglerBesoinServiceTest {
 	}
 
 	@Test
+	void unChoixExpliciteEffaceLAvertissement() {
+		service.lire(1L);
+		connexions.reussie("openai", "mini");
+
+		RouteBesoin suivi = service.changer(1L, "question-draft", "openai", "mini");
+
+		assertThat(suivi.avertissement()).isNull();
+		assertThat(suivi.modele()).isEqualTo("mini");
+		assertThat(suivi.consigne()).isEmpty();
+	}
+
+	@Test
 	void changerLeModeleGardeLaConsigne() {
+		connexions.reussie("openai", "mini");
 		service.lire(1L);
 		service.enregistrerConsigne(1L, "question-draft", "Aide l'enfant.");
 
@@ -160,12 +184,13 @@ class ReglerBesoinServiceTest {
 		assertThatThrownBy(() -> service.creer(1L, "projet", "  ", "openai", "depart"))
 				.hasMessage(ReglerBesoinService.NOM_VIDE);
 		assertThatThrownBy(() -> service.creer(1L, "projet", "Créer un projet", "qwen", "depart"))
-				.hasMessage(ReglerBesoinService.SANS_ADAPTATEUR);
+				.hasMessage(ReglerBesoinService.SANS_ESSAI);
 		assertThat(historique.tous()).isEmpty();
 	}
 
 	@Test
 	void changerLaPaireLaisseLAncienneDansLHistorique() {
+		connexions.reussie("openai", "mini");
 		service.lire(1L);
 
 		RouteBesoin suivant = service.changer(1L, "question-draft", "openai", "mini");
@@ -242,6 +267,60 @@ class ReglerBesoinServiceTest {
 		public void enregistrer(RouteBesoin route) {
 			lignes.removeIf(ligne -> ligne.code().equals(route.code()));
 			lignes.add(route);
+		}
+	}
+
+	private static final class ConnexionsMemoire implements ConnexionModelePort {
+		private final Map<Long, ConnexionModele> rows = new LinkedHashMap<>();
+		private long next = 1L;
+
+		private void reussie(String fournisseur, String modele) {
+			long id = next++;
+			rows.put(id, new ConnexionModele(id, fournisseur, modele, true, false, Instant.parse("2026-11-23T00:00:00Z")));
+		}
+
+		@Override
+		public ConnexionModele enregistrer(String fournisseur, String modele, String cle) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public List<ConnexionModele> lister() {
+			return List.copyOf(rows.values());
+		}
+
+		@Override
+		public Optional<ConnexionModele> parModele(String modele) {
+			return rows.values().stream().filter(ligne -> ligne.modele().equals(modele)).findFirst();
+		}
+
+		@Override
+		public Optional<Secrete> trouver(long id) {
+			return Optional.empty();
+		}
+
+		@Override
+		public Optional<Secrete> trouverParCouple(String fournisseur, String modele) {
+			return Optional.empty();
+		}
+
+		@Override
+		public ConnexionModele remplacerCle(long id, String cle) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void supprimer(long id) {
+			rows.remove(id);
+		}
+
+		@Override
+		public ConnexionModele noterEssai(long id, boolean reussi, Instant quand) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void definirDefaut(Long id) {
 		}
 	}
 

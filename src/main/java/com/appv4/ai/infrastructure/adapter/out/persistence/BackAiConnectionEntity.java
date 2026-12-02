@@ -1,5 +1,7 @@
 package com.appv4.ai.infrastructure.adapter.out.persistence;
 
+import java.time.Instant;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -30,6 +32,15 @@ public class BackAiConnectionEntity {
 	@Column(name = "api_key", nullable = false, length = 500)
 	private String apiKey;
 
+	@Column(name = "tested_ok", nullable = false)
+	private boolean testedOk;
+
+	@Column(name = "tested_at")
+	private Instant testedAt;
+
+	@Column(name = "is_default", nullable = false)
+	private boolean isDefault;
+
 	protected BackAiConnectionEntity() {
 	}
 
@@ -53,5 +64,36 @@ public class BackAiConnectionEntity {
 
 	public String getApiKey() {
 		return apiKey;
+	}
+
+	public boolean isTestedOk() {
+		return testedOk;
+	}
+
+	public Instant getTestedAt() {
+		return testedAt;
+	}
+
+	public boolean isDefault() {
+		return isDefault;
+	}
+
+	public void remplacerCle(String apiKey) {
+		this.apiKey = apiKey;
+		this.testedOk = false;
+		this.testedAt = null;
+		this.isDefault = false;
+	}
+
+	public void noterEssai(boolean reussi, Instant quand) {
+		this.testedOk = reussi;
+		this.testedAt = reussi ? quand : null;
+		if (!reussi) {
+			this.isDefault = false;
+		}
+	}
+
+	public void marquerDefaut(boolean valeur) {
+		this.isDefault = valeur;
 	}
 }

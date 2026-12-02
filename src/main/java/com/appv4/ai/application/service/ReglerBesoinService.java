@@ -22,6 +22,7 @@ import com.appv4.ai.application.LectureUsage;
 import com.appv4.ai.application.LigneUsage;
 import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
 import com.appv4.ai.application.port.out.ChangementEnregistre;
+import com.appv4.ai.application.port.out.ConnexionModelePort;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.HistoriqueBesoinPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
@@ -49,6 +50,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 	static final String CODE_PRIS = "Ce code existe déjà.";
 	static final String MODELE_VIDE = "Le modèle est vide.";
 	static final String SANS_ADAPTATEUR = "Ce fournisseur n'a pas d'adaptateur.";
+	static final String SANS_ESSAI = "Cette connexion n'a pas d'essai réussi.";
 	static final String INCONNU = "Ce besoin est inconnu.";
 	static final String COMPTE_INCONNU = "Ce compte est introuvable.";
 
@@ -62,6 +64,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 	private final RouteBesoinPort routes;
 	private final HistoriqueBesoinPort historique;
 	private final UsageBesoinPort usage;
+	private final ConnexionModelePort connexions;
 	private final Map<String, FournisseurIaPort> fournisseurs;
 	private final List<RouteBesoin> depart;
 	private final Clock clock;
@@ -72,6 +75,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 			RouteBesoinPort routes,
 			HistoriqueBesoinPort historique,
 			UsageBesoinPort usage,
+			ConnexionModelePort connexions,
 			List<FournisseurIaPort> fournisseurs,
 			List<RouteBesoin> depart,
 			Clock clock) {
@@ -80,6 +84,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		this.routes = routes;
 		this.historique = historique;
 		this.usage = usage;
+		this.connexions = connexions;
 		this.fournisseurs = fournisseurs.stream()
 				.collect(Collectors.toMap(FournisseurIaPort::code, Function.identity()));
 		this.depart = List.copyOf(depart);
@@ -91,6 +96,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		exigerAdmin(callerId);
 		poserLeDepartSiVide();
 		BesoinsProjet.assurer(routes, depart);
+		RepliBesoin.reparer(routes, connexions.lister());
 		List<String> maisons = fournisseurs.keySet().stream().sorted().toList();
 		return new LectureBesoins(routes.toutes(), maisons);
 	}
@@ -103,7 +109,13 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		RouteBesoin actuel = exigerRoute(code);
 		String texte = consigne == null ? "" : consigne.trim();
 		RouteBesoin suivant = new RouteBesoin(
-				actuel.code(), actuel.nom(), actuel.fournisseur(), actuel.modele(), actuel.actif(), texte);
+				actuel.code(),
+				actuel.nom(),
+				actuel.fournisseur(),
+				actuel.modele(),
+				actuel.actif(),
+				texte,
+				actuel.avertissement());
 		routes.enregistrer(suivant);
 		return suivant;
 	}
@@ -137,7 +149,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		if (routes.trouver(crochet).isPresent()) {
 			throw new BesoinIaException(CODE_PRIS);
 		}
-		exigerFournisseur(maison);
+		exigerEssai(maison, nomModele);
 		RouteBesoin route = new RouteBesoin(crochet, titre, maison, nomModele, true);
 		routes.enregistrer(route);
 		noterChangement(callerId, route, "", "", maison, nomModele);
@@ -157,9 +169,9 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		if (nomModele.length() > 120) {
 			throw new BesoinIaException(MODELE_TROP_LONG);
 		}
-		exigerFournisseur(maison);
+		exigerEssai(maison, nomModele);
 		RouteBesoin suivant = new RouteBesoin(
-				actuel.code(), actuel.nom(), maison, nomModele, actuel.actif(), actuel.consigne());
+				actuel.code(), actuel.nom(), maison, nomModele, actuel.actif(), actuel.consigne(), null);
 		routes.enregistrer(suivant);
 		noterChangement(callerId, suivant, actuel.fournisseur(), actuel.modele(), maison, nomModele);
 		return suivant;
@@ -176,7 +188,8 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 				actuel.fournisseur(),
 				actuel.modele(),
 				actif,
-				actuel.consigne());
+				actuel.consigne(),
+				actuel.avertissement());
 		routes.enregistrer(suivant);
 		return suivant;
 	}
@@ -257,9 +270,13 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		return routes.trouver(code).orElseThrow(() -> new BesoinIaException(INCONNU, BesoinIaException.Code.NOT_FOUND));
 	}
 
-	private void exigerFournisseur(String maison) {
-		if (!fournisseurs.containsKey(maison)) {
-			throw new BesoinIaException(SANS_ADAPTATEUR);
+	private void exigerEssai(String maison, String modele) {
+		boolean reussi = connexions.lister().stream()
+				.anyMatch(ligne -> ligne.essaiReussi()
+						&& ligne.fournisseur().equals(maison)
+						&& ligne.modele().equals(modele));
+		if (!reussi) {
+			throw new BesoinIaException(SANS_ESSAI);
 		}
 	}
 

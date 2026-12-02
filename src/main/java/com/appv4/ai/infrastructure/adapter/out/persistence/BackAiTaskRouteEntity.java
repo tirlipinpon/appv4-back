@@ -34,6 +34,9 @@ public class BackAiTaskRouteEntity {
 	@Column(nullable = false, columnDefinition = "text")
 	private String consigne = "";
 
+	@Column(columnDefinition = "text")
+	private String avertissement;
+
 	protected BackAiTaskRouteEntity() {
 	}
 
@@ -47,12 +50,13 @@ public class BackAiTaskRouteEntity {
 		this.consigne = consigne == null ? "" : consigne;
 	}
 
-	public void replace(String label, String provider, String model, boolean active, String consigne) {
+	public void replace(String label, String provider, String model, boolean active, String consigne, String avertissement) {
 		this.label = label;
 		this.provider = provider;
 		this.model = model;
 		this.active = active;
 		this.consigne = consigne == null ? "" : consigne;
+		this.avertissement = avertissement;
 	}
 
 	public String getCode() {
@@ -77,5 +81,9 @@ public class BackAiTaskRouteEntity {
 
 	public String getConsigne() {
 		return consigne;
+	}
+
+	public String getAvertissement() {
+		return avertissement;
 	}
 }

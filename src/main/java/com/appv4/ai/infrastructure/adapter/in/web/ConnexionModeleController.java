@@ -4,9 +4,11 @@ import java.util.List;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -63,6 +65,37 @@ public class ConnexionModeleController {
 		return ResponseEntity.ok(toResponse(saved));
 	}
 
+	@PutMapping("/{id}")
+	@Operation(operationId = "replaceAiConnectionKey", summary = "Remplacer la clé d'un branchement")
+	public ResponseEntity<ConnexionResponse> replaceKey(
+			@AuthenticationPrincipal AuthenticatedUser principal,
+			@PathVariable long id,
+			@RequestBody ReplaceKeyRequest request) {
+		ConnexionModele saved = connexions.remplacerCle(
+				CurrentAuth.require(principal).userId(),
+				id,
+				request.apiKey());
+		return ResponseEntity.ok(toResponse(saved));
+	}
+
+	@DeleteMapping("/{id}")
+	@Operation(operationId = "deleteAiConnection", summary = "Supprimer un branchement")
+	public ResponseEntity<Void> delete(
+			@AuthenticationPrincipal AuthenticatedUser principal,
+			@PathVariable long id) {
+		connexions.supprimer(CurrentAuth.require(principal).userId(), id);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PutMapping("/{id}/default")
+	@Operation(operationId = "markAiConnectionDefault", summary = "Marquer le branchement de repli")
+	public ResponseEntity<ConnexionResponse> markDefault(
+			@AuthenticationPrincipal AuthenticatedUser principal,
+			@PathVariable long id) {
+		ConnexionModele saved = connexions.choisirDefaut(CurrentAuth.require(principal).userId(), id);
+		return ResponseEntity.ok(toResponse(saved));
+	}
+
 	@PostMapping("/{id}/test")
 	@Operation(operationId = "testAiConnection", summary = "Essayer une connexion de modèle")
 	public ResponseEntity<EssaiResponse> test(
@@ -73,13 +106,26 @@ public class ConnexionModeleController {
 	}
 
 	private static ConnexionResponse toResponse(ConnexionModele connexion) {
-		return new ConnexionResponse(connexion.id(), connexion.fournisseur(), connexion.modele());
+		return new ConnexionResponse(
+				connexion.id(),
+				connexion.fournisseur(),
+				connexion.modele(),
+				connexion.essaiReussi(),
+				connexion.parDefaut());
 	}
 
 	public record CreateConnexionRequest(String provider, String model, String apiKey) {
 	}
 
-	public record ConnexionResponse(long id, String provider, String model) {
+	public record ReplaceKeyRequest(String apiKey) {
+	}
+
+	public record ConnexionResponse(
+			long id,
+			String provider,
+			String model,
+			boolean testSucceeded,
+			boolean defaultMarked) {
 	}
 
 	public record ConnexionListResponse(List<ConnexionResponse> connections) {

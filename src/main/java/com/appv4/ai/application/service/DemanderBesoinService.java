@@ -76,6 +76,7 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 			throw new BesoinIaException(SANS_ADAPTATEUR);
 		}
 		String cle = connexions.trouverParCouple(route.fournisseur(), route.modele())
+				.filter(ConnexionModelePort.Secrete::essaiReussi)
 				.map(ConnexionModelePort.Secrete::cle)
 				.filter(text -> text != null && !text.isBlank())
 				.orElseThrow(() -> new BesoinIaException(SANS_CONNEXION));

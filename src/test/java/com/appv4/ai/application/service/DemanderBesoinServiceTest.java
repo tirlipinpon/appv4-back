@@ -68,6 +68,19 @@ class DemanderBesoinServiceTest {
 	}
 
 	@Test
+	void unEssaiNonReussiNAppellePasEtNEcritPasDUsage() {
+		connexions.ratee("A", "M1", "cle");
+		routes.enregistrer(route("question-draft", "A", "M1", true));
+
+		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
+				.isInstanceOf(BesoinIaException.class)
+				.hasMessage(DemanderBesoinService.SANS_CONNEXION);
+		assertThat(fournisseurA.modeles).isEmpty();
+		assertThat(usage.appels()).isEmpty();
+		assertThat(routes.trouver("question-draft")).contains(route("question-draft", "A", "M1", true));
+	}
+
+	@Test
 	void sansConnexionPourLeCoupleLAppelEstRefuse() {
 		routes.enregistrer(route("question-draft", "A", "M1", true));
 
@@ -238,6 +251,7 @@ class DemanderBesoinServiceTest {
 		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
 				.isInstanceOf(BesoinIaException.class)
 				.hasMessage("panne");
+		assertThat(routes.trouver("question-draft")).contains(route("question-draft", "A", "M1", true));
 		assertThat(usage.appels().get(0).statut()).isEqualTo(DemanderBesoinService.STATUT_ERREUR);
 		assertThat(usage.appels().get(0).tokensTotal()).isZero();
 		assertThat(usage.cumuls()).containsExactly(
@@ -305,16 +319,49 @@ class DemanderBesoinServiceTest {
 
 		@Override
 		public ConnexionModele enregistrer(String fournisseur, String modele, String cle) {
+			return poser(fournisseur, modele, cle, true);
+		}
+
+		private void ratee(String fournisseur, String modele, String cle) {
+			poser(fournisseur, modele, cle, false);
+		}
+
+		private ConnexionModele poser(String fournisseur, String modele, String cle, boolean essaiReussi) {
 			long id = next++;
-			rows.put(id, new Secrete(id, fournisseur, modele, cle));
-			return new ConnexionModele(id, fournisseur, modele);
+			rows.put(id, new Secrete(id, fournisseur, modele, cle, essaiReussi));
+			return new ConnexionModele(id, fournisseur, modele, essaiReussi, false, null);
 		}
 
 		@Override
 		public List<ConnexionModele> lister() {
 			return rows.values().stream()
-					.map(row -> new ConnexionModele(row.id(), row.fournisseur(), row.modele()))
+					.map(row -> new ConnexionModele(
+							row.id(), row.fournisseur(), row.modele(), row.essaiReussi(), false, null))
 					.toList();
+		}
+
+		@Override
+		public Optional<ConnexionModele> parModele(String modele) {
+			return Optional.empty();
+		}
+
+		@Override
+		public ConnexionModele remplacerCle(long id, String cle) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void supprimer(long id) {
+			rows.remove(id);
+		}
+
+		@Override
+		public ConnexionModele noterEssai(long id, boolean reussi, Instant quand) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void definirDefaut(Long id) {
 		}
 
 		@Override

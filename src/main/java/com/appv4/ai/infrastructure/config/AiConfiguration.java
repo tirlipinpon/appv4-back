@@ -66,6 +66,14 @@ public class AiConfiguration {
 	}
 
 	@Bean
+	FournisseurIaPort deepSeekFournisseur(AiProperties properties) {
+		return new OpenAiFournisseurAdapter(
+				"deepseek",
+				properties.getDeepseekBaseUrl(),
+				properties.getDeepseekApiKey());
+	}
+
+	@Bean
 	@Profile("!test")
 	UsageBesoinPort usageBesoinPort(BackAiCallJpaRepository calls, BackAiUsageDayJpaRepository days) {
 		return new UsageBesoinPersistenceAdapter(calls, days);
@@ -107,8 +115,15 @@ public class AiConfiguration {
 	ConnexionModeleUseCase connexionModeleUseCase(
 			ActiveRolePort roles,
 			BackAiConnectionJpaRepository connexions,
-			List<FournisseurIaPort> fournisseurs) {
-		return new ConnexionModeleService(roles, new ConnexionModelePersistenceAdapter(connexions), fournisseurs);
+			BackAiTaskRouteJpaRepository routes,
+			List<FournisseurIaPort> fournisseurs,
+			Clock clock) {
+		return new ConnexionModeleService(
+				roles,
+				new ConnexionModelePersistenceAdapter(connexions),
+				new RouteBesoinPersistenceAdapter(routes),
+				fournisseurs,
+				clock);
 	}
 
 	@Bean
@@ -119,13 +134,22 @@ public class AiConfiguration {
 			BackAiTaskRouteJpaRepository routes,
 			BackAiRouteChangeJpaRepository changements,
 			UsageBesoinPort usage,
+			BackAiConnectionJpaRepository connexions,
 			List<FournisseurIaPort> fournisseurs,
 			AiProperties properties,
 			Clock clock) {
 		RouteBesoinPort routePort = new RouteBesoinPersistenceAdapter(routes);
 		HistoriqueBesoinPort historique = new HistoriqueBesoinPersistenceAdapter(changements);
 		return new ReglerBesoinService(
-				roles, comptes, routePort, historique, usage, fournisseurs, properties.depart(), clock);
+				roles,
+				comptes,
+				routePort,
+				historique,
+				usage,
+				new ConnexionModelePersistenceAdapter(connexions),
+				fournisseurs,
+				properties.depart(),
+				clock);
 	}
 
 	@Bean
@@ -156,6 +180,8 @@ public class AiConfiguration {
 		private String modele = "depart";
 		private String openaiBaseUrl = "https://api.openai.com/v1";
 		private String openaiApiKey = "";
+		private String deepseekBaseUrl = "https://api.deepseek.com";
+		private String deepseekApiKey = "";
 		private String openrouterUrl = "https://openrouter.ai/api/v1/models";
 		private String modelsDevUrl = "https://models.dev/api.json";
 		private String artificialAnalysisUrl = "https://artificialanalysis.ai/api/v2/language/models/free";
@@ -198,6 +224,22 @@ public class AiConfiguration {
 
 		public void setOpenaiApiKey(String openaiApiKey) {
 			this.openaiApiKey = openaiApiKey;
+		}
+
+		public String getDeepseekBaseUrl() {
+			return deepseekBaseUrl;
+		}
+
+		public void setDeepseekBaseUrl(String deepseekBaseUrl) {
+			this.deepseekBaseUrl = deepseekBaseUrl;
+		}
+
+		public String getDeepseekApiKey() {
+			return deepseekApiKey;
+		}
+
+		public void setDeepseekApiKey(String deepseekApiKey) {
+			this.deepseekApiKey = deepseekApiKey;
 		}
 
 		public String getOpenrouterUrl() {

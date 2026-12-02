@@ -12,7 +12,12 @@ public record RouteBesoin(
 		String fournisseur,
 		String modele,
 		boolean actif,
-		String consigne) {
+		String consigne,
+		String avertissement) {
+
+	public RouteBesoin(String code, String nom, String fournisseur, String modele, boolean actif, String consigne) {
+		this(code, nom, fournisseur, modele, actif, consigne, null);
+	}
 
 	public RouteBesoin(String code, String nom, String fournisseur, String modele, boolean actif) {
 		this(code, nom, fournisseur, modele, actif, "");

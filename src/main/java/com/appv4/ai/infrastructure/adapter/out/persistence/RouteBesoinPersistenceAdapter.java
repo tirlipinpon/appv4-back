@@ -11,7 +11,8 @@ import com.appv4.ai.application.port.out.RouteBesoinPort;
  *
  * <p><b>Business :</b> remplacer une route garde le même code.
  * <p><b>Technique :</b> {@code code} est la clé. Pas de clé de fournisseur dans cette table.
- * <p><b>Métier / flow :</b> adaptateur out du routeur.
+ * <p><b>Métier / flow :</b> adaptateur out du routeur. La lecture suit le nom, puis le code,
+ * pour que la page ne mélange pas les besoins après un changement.
  */
 public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 
@@ -28,7 +29,7 @@ public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 
 	@Override
 	public List<RouteBesoin> toutes() {
-		return routes.findAll().stream().map(this::toRoute).toList();
+		return routes.findAllByOrderByLabelAscCodeAsc().stream().map(this::toRoute).toList();
 	}
 
 	@Override
@@ -42,7 +43,13 @@ public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 						route.actif(),
 						route.consigne()));
 		if (routes.existsById(route.code())) {
-			entity.replace(route.nom(), route.fournisseur(), route.modele(), route.actif(), route.consigne());
+			entity.replace(
+					route.nom(),
+					route.fournisseur(),
+					route.modele(),
+					route.actif(),
+					route.consigne(),
+					route.avertissement());
 		}
 		routes.save(entity);
 	}
@@ -54,6 +61,7 @@ public class RouteBesoinPersistenceAdapter implements RouteBesoinPort {
 				entity.getProvider(),
 				entity.getModel(),
 				entity.isActive(),
-				entity.getConsigne());
+				entity.getConsigne(),
+				entity.getAvertissement());
 	}
 }

@@ -30,6 +30,7 @@ import com.appv4.auth.application.port.out.RecoveryPromptPort;
 import com.appv4.auth.application.port.out.RecoveryPromptPort.RecoveryPromptState;
 import com.appv4.auth.application.port.out.ChildDailyMissionPort;
 import com.appv4.auth.application.port.out.ChildAvatarPort;
+import com.appv4.auth.application.port.out.ChildAnalyseCachePort;
 import com.appv4.auth.application.port.out.ChildProgressPort;
 import com.appv4.auth.application.port.out.ChildSubjectBoardPort;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort;
@@ -301,6 +302,12 @@ public class TestProfileConfiguration {
 		when(port.findByChildId(anyLong())).thenReturn(Optional.empty());
 		when(port.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 		return port;
+	}
+
+	/** Cache Analyse (BACK-39). Pas de Postgres dans les tests web. */
+	@Bean
+	ChildAnalyseCachePort childAnalyseCachePort() {
+		return mock(ChildAnalyseCachePort.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
 	/** Connexions IA (BACK-84). Pas de Postgres dans les tests web. */

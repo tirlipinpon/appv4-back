@@ -89,6 +89,14 @@ class ReglerBesoinServiceTest {
 						"depart",
 						true,
 						com.appv4.ai.application.ConsigneProjet.IMAGE,
+						avertissement),
+				new RouteBesoin(
+						"child-strengths-weaknesses",
+						"Analyser forces et faiblesses",
+						"openai",
+						"depart",
+						true,
+						com.appv4.ai.application.ConsigneAnalyse.TEXTE,
 						avertissement));
 		assertThat(lu.fournisseurs()).containsExactly("openai");
 	}

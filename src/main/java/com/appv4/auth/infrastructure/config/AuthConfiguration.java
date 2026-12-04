@@ -860,6 +860,32 @@ public class AuthConfiguration {
 				clock);
 	}
 
+	/**
+	 * Analyse forces / faiblesses (BACK-39).
+	 *
+	 * <p><b>Business :</b> parent et professeur lisent un résumé IA sur une fenêtre d'essais.
+	 * <p><b>Technique :</b> cache + besoin {@code child-strengths-weaknesses}.
+	 * <p><b>Métier / flow :</b> controllers insights → ce bean.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ReadChildAnalyseUseCase readChildAnalyseUseCase(
+			ChildPort childPort,
+			com.appv4.auth.application.port.out.ChildQuestionAttemptPort attempts,
+			com.appv4.auth.application.port.out.ChildAnalyseCachePort childAnalyseCachePort,
+			com.appv4.ai.application.port.in.DemanderBesoinUseCase demanderBesoinUseCase,
+			TeacherStudentsUseCase teacherStudentsUseCase,
+			com.appv4.auth.application.service.question.QuestionFormRegistry questionFormRegistry,
+			java.time.Clock clock) {
+		return new com.appv4.auth.application.service.ReadChildAnalyseService(
+				childPort,
+				attempts,
+				childAnalyseCachePort,
+				demanderBesoinUseCase,
+				teacherStudentsUseCase,
+				questionFormRegistry,
+				clock);
+	}
+
 	@Bean
 	TeacherModerationUseCase teacherModerationUseCase(
 			ActiveRolePort activeRolePort,

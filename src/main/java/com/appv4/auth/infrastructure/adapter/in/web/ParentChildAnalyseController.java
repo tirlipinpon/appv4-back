@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase;
 import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.AnalyseBody;
-import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.AnalysePoint;
+import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.AnalyseFormStat;
+import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.AnalysePhrase;
+import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.AnalyseSubject;
 import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.ChildAnalyseRead;
 import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.WindowOption;
 import com.appv4.auth.application.port.out.JwtTokenDecoder.AuthenticatedUser;
@@ -26,9 +28,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * Lecture parent de l'Analyse forces / faiblesses (BACK-39).
+ * Lecture parent de l'Analyse forces / faiblesses (BACK-39, BACK-95).
  *
- * <p><b>Business :</b> le parent choisit une fenêtre et lit les phrases de l'API.
+ * <p><b>Business :</b> le parent choisit une fenêtre et lit matières, stats et phrases.
  * <p><b>Technique :</b> {@code GET /api/int/parent/children/{childId}/insights}.
  * <p><b>Métier / flow :</b> JWT → {@link ReadChildAnalyseUseCase#readParent}.
  */
@@ -78,12 +80,26 @@ public class ParentChildAnalyseController {
 
 	private static AnalyseBodyResponse toAnalyse(AnalyseBody body) {
 		return new AnalyseBodyResponse(
-				body.strengths().stream().map(ParentChildAnalyseController::toPoint).toList(),
-				body.weaknesses().stream().map(ParentChildAnalyseController::toPoint).toList());
+				body.subjects().stream().map(ParentChildAnalyseController::toSubject).toList());
 	}
 
-	private static AnalysePointResponse toPoint(AnalysePoint point) {
-		return new AnalysePointResponse(point.text(), point.subjectLabel());
+	private static AnalyseSubjectResponse toSubject(AnalyseSubject subject) {
+		return new AnalyseSubjectResponse(
+				subject.subjectLabel(),
+				subject.successPercent(),
+				subject.passedCount(),
+				subject.failedCount(),
+				subject.forms().stream().map(ParentChildAnalyseController::toForm).toList(),
+				subject.strengths().stream().map(ParentChildAnalyseController::toPhrase).toList(),
+				subject.weaknesses().stream().map(ParentChildAnalyseController::toPhrase).toList());
+	}
+
+	private static AnalyseFormStatResponse toForm(AnalyseFormStat form) {
+		return new AnalyseFormStatResponse(form.formLabel(), form.passedCount(), form.failedCount());
+	}
+
+	private static AnalysePhraseResponse toPhrase(AnalysePhrase phrase) {
+		return new AnalysePhraseResponse(phrase.text());
 	}
 
 	@Schema(name = "ChildAnalyseResponse")
@@ -98,12 +114,25 @@ public class ParentChildAnalyseController {
 	}
 
 	@Schema(name = "AnalyseBodyResponse")
-	public record AnalyseBodyResponse(
-			List<AnalysePointResponse> strengths,
-			List<AnalysePointResponse> weaknesses) {
+	public record AnalyseBodyResponse(List<AnalyseSubjectResponse> subjects) {
 	}
 
-	@Schema(name = "AnalysePointResponse")
-	public record AnalysePointResponse(String text, String subjectLabel) {
+	@Schema(name = "AnalyseSubjectResponse")
+	public record AnalyseSubjectResponse(
+			String subjectLabel,
+			int successPercent,
+			int passedCount,
+			int failedCount,
+			List<AnalyseFormStatResponse> forms,
+			List<AnalysePhraseResponse> strengths,
+			List<AnalysePhraseResponse> weaknesses) {
+	}
+
+	@Schema(name = "AnalyseFormStatResponse")
+	public record AnalyseFormStatResponse(String formLabel, int passedCount, int failedCount) {
+	}
+
+	@Schema(name = "AnalysePhraseResponse")
+	public record AnalysePhraseResponse(String text) {
 	}
 }

@@ -27,8 +27,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.BesoinIaException;
+import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
 import com.appv4.auth.application.exception.AuthDomainException;
 import com.appv4.auth.application.port.in.ReadChildAnalyseUseCase.ChildAnalyseRead;
@@ -108,8 +108,9 @@ class ReadChildAnalyseServiceTest {
 	}
 
 	@Test
-	void unEssaiRecentOuvreLaFenetre7EtAppelleLeBesoin() {
+	void unEssaiRecentConstruitLaMatiereEtFusionneLesPhrases() {
 		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm", 80, true, "Maths"));
+		essais.add(new LectureEssai(NOW.minusSeconds(3500), false, "qcm", 40, false, "Maths"));
 		String payload = "{\"strengths\":[{\"text\":\"QCM en hausse\","
 				+ "\"subjectLabel\":\"Maths\"}],\"weaknesses\":[]}";
 		when(guide.demander(eq("child-strengths-weaknesses"), any()))
@@ -117,8 +118,8 @@ class ReadChildAnalyseServiceTest {
 					@SuppressWarnings("unchecked")
 					List<com.appv4.ai.application.MessageIa> messages = call.getArgument(1);
 					assertThat(messages.get(0).texte())
-							.contains("Essais par matière et forme")
-							.contains("Maths / Choix multiples");
+							.contains("Maths")
+							.contains("1 réussites, 1 échecs");
 					return new ReponseIa("openai", "gpt", payload, null);
 				});
 
@@ -127,57 +128,67 @@ class ReadChildAnalyseServiceTest {
 		assertThat(read.availableWindows()).extracting(w -> w.code()).containsExactly("7", "30", "all");
 		assertThat(read.selectedWindow()).isEqualTo("7");
 		assertThat(read.analyse()).isNotNull();
-		assertThat(read.analyse().strengths()).hasSize(1);
-		assertThat(read.analyse().strengths().get(0).text()).isEqualTo("QCM en hausse");
-		assertThat(read.analyse().strengths().get(0).subjectLabel()).isEqualTo("Maths");
+		assertThat(read.analyse().subjects()).hasSize(1);
+		assertThat(read.analyse().subjects().get(0).subjectLabel()).isEqualTo("Maths");
+		assertThat(read.analyse().subjects().get(0).successPercent()).isEqualTo(50);
+		assertThat(read.analyse().subjects().get(0).passedCount()).isEqualTo(1);
+		assertThat(read.analyse().subjects().get(0).failedCount()).isEqualTo(1);
+		assertThat(read.analyse().subjects().get(0).forms()).hasSize(1);
+		assertThat(read.analyse().subjects().get(0).forms().get(0).formLabel()).isEqualTo("Choix multiples");
+		assertThat(read.analyse().subjects().get(0).strengths()).hasSize(1);
+		assertThat(read.analyse().subjects().get(0).strengths().get(0).text()).isEqualTo("QCM en hausse");
 		verify(guide).demander(eq("child-strengths-weaknesses"), any());
 	}
 
 	@Test
 	void leCacheEviteUnSecondAppelSansNouvelEssai() {
-		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm"));
-		String json = "{\"strengths\":[{\"text\":\"OK\"}],\"weaknesses\":[]}";
+		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm", 80, true, "Maths"));
+		String json = "{\"strengths\":[{\"text\":\"OK\",\"subjectLabel\":\"Maths\"}],\"weaknesses\":[]}";
 		stored.put("7:7", new StoredAnalyse(7L, "7", json, NOW.minusSeconds(3600)));
 
 		ChildAnalyseRead read = service.readParent(1L, "parent", 7L, "7");
 
-		assertThat(read.analyse().strengths().get(0).text()).isEqualTo("OK");
+		assertThat(read.analyse().subjects().get(0).strengths().get(0).text()).isEqualTo("OK");
+		assertThat(read.analyse().subjects().get(0).successPercent()).isEqualTo(100);
 		verify(guide, never()).demander(anyString(), any());
 	}
 
 	@Test
 	void unNouvelEssaiDansLaFenetreRecalcule() {
 		Instant older = NOW.minusSeconds(7200);
-		essais.add(new LectureEssai(older, true, "qcm"));
-		essais.add(new LectureEssai(NOW.minusSeconds(60), false, "qcm"));
-		String oldJson = "{\"strengths\":[{\"text\":\"Vieux\"}],\"weaknesses\":[]}";
+		essais.add(new LectureEssai(older, true, "qcm", 80, true, "Maths"));
+		essais.add(new LectureEssai(NOW.minusSeconds(60), false, "qcm", 40, false, "Maths"));
+		String oldJson = "{\"strengths\":[{\"text\":\"Vieux\",\"subjectLabel\":\"Maths\"}],\"weaknesses\":[]}";
 		stored.put("7:7", new StoredAnalyse(7L, "7", oldJson, older));
-		String fresh = "{\"strengths\":[],\"weaknesses\":[{\"text\":\"Nouveau raté\"}]}";
+		String fresh = "{\"strengths\":[],\"weaknesses\":[{\"text\":\"Nouveau raté\",\"subjectLabel\":\"Maths\"}]}";
 		when(guide.demander(eq("child-strengths-weaknesses"), any()))
 				.thenReturn(new ReponseIa("openai", "gpt", fresh, null));
 
 		ChildAnalyseRead read = service.readParent(1L, "parent", 7L, "7");
 
-		assertThat(read.analyse().weaknesses().get(0).text()).isEqualTo("Nouveau raté");
+		assertThat(read.analyse().subjects().get(0).weaknesses().get(0).text()).isEqualTo("Nouveau raté");
 		verify(guide).demander(eq("child-strengths-weaknesses"), any());
 	}
 
 	@Test
-	void panneSansCacheLaisseAnalyseAbsente() {
-		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm"));
+	void panneSansCacheGardeLesStatsSansPhrase() {
+		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm", 80, true, "Maths"));
 		when(guide.demander(eq("child-strengths-weaknesses"), any()))
 				.thenThrow(new BesoinIaException("Ce besoin est inactif."));
 
 		ChildAnalyseRead read = service.readParent(1L, "parent", 7L, "7");
 
 		assertThat(read.selectedWindow()).isEqualTo("7");
-		assertThat(read.analyse()).isNull();
+		assertThat(read.analyse()).isNotNull();
+		assertThat(read.analyse().subjects()).hasSize(1);
+		assertThat(read.analyse().subjects().get(0).strengths()).isEmpty();
+		assertThat(read.analyse().subjects().get(0).successPercent()).isEqualTo(100);
 	}
 
 	@Test
-	void panneAvecCacheRenvoieLeCache() {
-		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm"));
-		String garde = "{\"strengths\":[{\"text\":\"Garde\"}],\"weaknesses\":[]}";
+	void panneAvecCacheRenvoieLesPhrasesDuCache() {
+		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm", 80, true, "Maths"));
+		String garde = "{\"strengths\":[{\"text\":\"Garde\",\"subjectLabel\":\"Maths\"}],\"weaknesses\":[]}";
 		Instant oldMark = NOW.minus(Duration.ofDays(2));
 		stored.put("7:7", new StoredAnalyse(7L, "7", garde, oldMark));
 		when(guide.demander(eq("child-strengths-weaknesses"), any()))
@@ -185,7 +196,7 @@ class ReadChildAnalyseServiceTest {
 
 		ChildAnalyseRead read = service.readParent(1L, "parent", 7L, "7");
 
-		assertThat(read.analyse().strengths().get(0).text()).isEqualTo("Garde");
+		assertThat(read.analyse().subjects().get(0).strengths().get(0).text()).isEqualTo("Garde");
 	}
 
 	@Test
@@ -198,6 +209,13 @@ class ReadChildAnalyseServiceTest {
 
 		assertThatThrownBy(() -> service.readTeacher(9L, "teacher", 7L, null))
 				.isInstanceOf(AuthDomainException.class);
+	}
+
+	@Test
+	void successPercentArrondi() {
+		assertThat(ReadChildAnalyseService.successPercent(2, 1)).isEqualTo(67);
+		assertThat(ReadChildAnalyseService.successPercent(1, 1)).isEqualTo(50);
+		assertThat(ReadChildAnalyseService.successPercent(0, 0)).isEqualTo(0);
 	}
 
 	private static ChildSaved child() {

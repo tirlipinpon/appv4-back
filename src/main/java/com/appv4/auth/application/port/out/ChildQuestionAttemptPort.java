@@ -196,11 +196,28 @@ public interface ChildQuestionAttemptPort {
 	record MissionEssai(long id, long questionId, boolean passed, Instant createdAt) {
 	}
 
-	record LectureEssai(Instant createdAt, boolean passed, String formCode, int scorePercent, Boolean pay) {
+	/**
+	 * Essai lu pour le suivi (créneau, tendance, formes, Analyse).
+	 *
+	 * @param subjectLabel nom de la matière en base, ou {@code null} si le join échoue
+	 */
+	record LectureEssai(
+			Instant createdAt,
+			boolean passed,
+			String formCode,
+			int scorePercent,
+			Boolean pay,
+			String subjectLabel) {
 
-		/** Essai lu pour le créneau, la tendance ou les formes, sans XP. */
+		/** Essai lu pour le créneau, la tendance ou les formes, sans XP ni matière. */
 		public LectureEssai(Instant createdAt, boolean passed, String formCode) {
-			this(createdAt, passed, formCode, 0, null);
+			this(createdAt, passed, formCode, 0, null, null);
+		}
+
+		/** Essai avec score / pay, sans matière (tests progression). */
+		public LectureEssai(
+				Instant createdAt, boolean passed, String formCode, int scorePercent, Boolean pay) {
+			this(createdAt, passed, formCode, scorePercent, pay, null);
 		}
 	}
 

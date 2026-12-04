@@ -193,16 +193,17 @@ public class ChildQuestionAttemptPersistenceAdapter implements ChildQuestionAtte
 	 * Essais du suivi parent.
 	 *
 	 * <p><b>Business :</b> le créneau, la tendance et les formes ratées lisent ces essais.
-	 * <p><b>Technique :</b> {@code created_at}, {@code passed}, {@code form_code}, du plus ancien.
-	 * <p><b>Métier / flow :</b> adapter out, appelé par la lecture du suivi. Rien n'est écrit.
+	 * <p><b>Technique :</b> {@code created_at}, {@code passed}, {@code form_code}, nom matière via join.
+	 * <p><b>Métier / flow :</b> adapter out, appelé par la lecture du suivi et l'Analyse. Rien n'est écrit.
 	 */
 	@Override
 	public List<LectureEssai> lectureEssais(long childId) {
 		return jdbc.sql("""
-				select created_at, passed, form_code, score_percent, pay
-				from back_child_attempts
-				where child_id = :childId
-				order by created_at, id
+				select a.created_at, a.passed, a.form_code, a.score_percent, a.pay, s.name as subject_name
+				from back_child_attempts a
+				left join back_teacher_subjects s on s.id = a.subject_id
+				where a.child_id = :childId
+				order by a.created_at, a.id
 				""")
 				.param("childId", childId)
 				.query((rs, row) -> new LectureEssai(
@@ -210,7 +211,8 @@ public class ChildQuestionAttemptPersistenceAdapter implements ChildQuestionAtte
 						rs.getBoolean("passed"),
 						rs.getString("form_code"),
 						rs.getInt("score_percent"),
-						(Boolean) rs.getObject("pay")))
+						(Boolean) rs.getObject("pay"),
+						rs.getString("subject_name")))
 				.list();
 	}
 

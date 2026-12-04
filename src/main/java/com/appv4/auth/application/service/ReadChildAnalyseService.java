@@ -213,12 +213,16 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 	private String resume(List<LectureEssai> essais, String window) {
 		Map<String, int[]> buckets = new LinkedHashMap<>();
 		for (LectureEssai essai : essais) {
-			String form = essai.formCode() == null ? "?" : essai.formCode();
-			String label = forms.knownLabel(form);
-			if (label == null) {
-				label = form;
+			String subject = essai.subjectLabel();
+			if (subject == null || subject.isBlank()) {
+				subject = "Matière inconnue";
 			}
-			String key = label;
+			String form = essai.formCode() == null ? "?" : essai.formCode();
+			String formLabel = forms.knownLabel(form);
+			if (formLabel == null) {
+				formLabel = form;
+			}
+			String key = subject + " / " + formLabel;
 			int[] counts = buckets.computeIfAbsent(key, ignored -> new int[2]);
 			if (essai.passed()) {
 				counts[0]++;
@@ -227,7 +231,7 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 			}
 		}
 		StringBuilder sb = new StringBuilder();
-		sb.append("Fenêtre ").append(labelOf(window)).append(". Essais par forme (réussis/ratés) :\n");
+		sb.append("Fenêtre ").append(labelOf(window)).append(". Essais par matière et forme (réussis/ratés) :\n");
 		for (Map.Entry<String, int[]> entry : buckets.entrySet()) {
 			sb.append("- ")
 					.append(entry.getKey())

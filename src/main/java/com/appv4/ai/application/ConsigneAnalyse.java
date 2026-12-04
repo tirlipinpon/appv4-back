@@ -14,7 +14,9 @@ public final class ConsigneAnalyse {
 			Réponds uniquement avec un JSON compact de la forme \
 			{"strengths":[{"text":"...","subjectLabel":"..."}],"weaknesses":[{"text":"...","subjectLabel":"..."}]}.
 			Chaque text décrit l'évolution des réussites ou des échecs par matière et par type de question.
-			subjectLabel est optionnel. Pas d'action concrète, pas de markdown, pas d'autre clé.
+			Quand le résumé nomme une matière, subjectLabel reprend exactement ce nom (pas d'invention).
+			Sans matière dans le résumé pour ce point, omets subjectLabel.
+			Pas d'action concrète, pas de markdown, pas d'autre clé.
 			""".strip();
 
 	private ConsigneAnalyse() {

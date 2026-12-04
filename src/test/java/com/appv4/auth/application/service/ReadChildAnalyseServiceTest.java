@@ -109,11 +109,18 @@ class ReadChildAnalyseServiceTest {
 
 	@Test
 	void unEssaiRecentOuvreLaFenetre7EtAppelleLeBesoin() {
-		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm"));
+		essais.add(new LectureEssai(NOW.minusSeconds(3600), true, "qcm", 80, true, "Maths"));
 		String payload = "{\"strengths\":[{\"text\":\"QCM en hausse\","
 				+ "\"subjectLabel\":\"Maths\"}],\"weaknesses\":[]}";
 		when(guide.demander(eq("child-strengths-weaknesses"), any()))
-				.thenReturn(new ReponseIa("openai", "gpt", payload, null));
+				.thenAnswer(call -> {
+					@SuppressWarnings("unchecked")
+					List<com.appv4.ai.application.MessageIa> messages = call.getArgument(1);
+					assertThat(messages.get(0).texte())
+							.contains("Essais par matière et forme")
+							.contains("Maths / Choix multiples");
+					return new ReponseIa("openai", "gpt", payload, null);
+				});
 
 		ChildAnalyseRead read = service.readParent(1L, "parent", 7L, null);
 

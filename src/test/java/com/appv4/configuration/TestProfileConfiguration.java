@@ -123,6 +123,13 @@ public class TestProfileConfiguration {
 		return mock(TeacherModerationPort.class);
 	}
 
+	/** Suggestions parents admin (BACK-63). Pas de Postgres dans les tests web. */
+	@Bean
+	com.appv4.auth.application.port.out.AdminParentSuggestionPort adminParentSuggestionPort() {
+		return mock(com.appv4.auth.application.port.out.AdminParentSuggestionPort.class,
+				withSettings().strictness(Strictness.LENIENT));
+	}
+
 	/** Bibliothèque des humeurs (BACK-68). Pas de Postgres dans les tests web. */
 	@Bean
 	HumeurChoicePort humeurChoicePort() {

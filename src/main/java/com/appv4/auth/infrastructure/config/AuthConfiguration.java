@@ -897,6 +897,21 @@ public class AuthConfiguration {
 	}
 
 	/**
+	 * Autocomplétion parent admin (BACK-63).
+	 *
+	 * <p><b>Business :</b> l'admin retrouve un parent par nom affiché.
+	 * <p><b>Technique :</b> pliage casse/accents + limite 20.
+	 * <p><b>Métier / flow :</b> {@code GET /api/int/admin/parents/suggestions} → ce bean.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.SuggestAdminParentsUseCase suggestAdminParentsUseCase(
+			ActiveRolePort activeRolePort,
+			com.appv4.auth.application.port.out.AdminParentSuggestionPort adminParentSuggestionPort) {
+		return new com.appv4.auth.application.service.SuggestAdminParentsService(
+				activeRolePort, adminParentSuggestionPort);
+	}
+
+	/**
 	 * Nom du compte connecté, lu par l'en-tête parent ou professeur.
 	 * Même nom quand la personne change d'espace : c'est le compte, pas le rôle.
 	 */

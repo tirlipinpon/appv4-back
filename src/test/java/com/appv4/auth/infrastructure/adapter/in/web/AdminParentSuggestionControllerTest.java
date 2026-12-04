@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -21,9 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.appv4.auth.infrastructure.adapter.out.jwt.JjwtTokenAdapter;
 
 /** Requêtes HTTP authentifiées sur une base PostgreSQL de test ; chaque scénario est annulé. */
-@SpringBootTest(properties = "appv4.jwt.secret=back63-test-only-key-at-least-32-bytes")
+@SpringBootTest(properties = {
+		"appv4.jwt.secret=back63-test-only-key-at-least-32-bytes",
+		"spring.datasource.hikari.maximum-pool-size=2"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("persistence-test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledIfEnvironmentVariable(named = "APPV4_PERSISTENCE_TEST_URL", matches = ".+")
 @Transactional
 class AdminParentSuggestionControllerTest {

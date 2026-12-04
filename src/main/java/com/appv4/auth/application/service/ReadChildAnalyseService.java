@@ -28,10 +28,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Lecture de l'Analyse forces / faiblesses (BACK-39).
+ * Lecture de l'Analyse forces / faiblesses (BACK-39, BACK-95).
  *
- * <p><b>Business :</b> parent ou professeur choisit une fenêtre ; l'IA résume réussites et échecs.
- * <p><b>Technique :</b> cache enfant+fenêtre ; besoin {@code child-strengths-weaknesses}.
+ * <p><b>Business :</b> parent ou professeur choisit une fenêtre ; stats par matière + phrases IA.
+ * <p><b>Technique :</b> compteurs depuis les essais ; cache uniquement des phrases IA.
  * <p><b>Métier / flow :</b> controllers insights → ce service → essais + cache + {@link DemanderBesoinUseCase}.
  */
 public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
@@ -39,6 +39,7 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 	static final String BESOIN = "child-strengths-weaknesses";
 	static final Duration DAYS_7 = Duration.ofHours(7 * 24);
 	static final Duration DAYS_30 = Duration.ofHours(30 * 24);
+	static final String UNKNOWN_SUBJECT = "Matière inconnue";
 
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private static final List<String> ORDER = List.of(WINDOW_7, WINDOW_30, WINDOW_ALL);
@@ -103,29 +104,33 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 		}
 		Instant watermark = newest(inWindow);
 		Optional<StoredAnalyse> cached = cache.find(childId, selected);
+		IaPhrases phrases;
 		if (cached.isPresent() && !stale(cached.get(), watermark)) {
-			AnalyseBody body = parse(cached.get().payloadJson());
-			return new ChildAnalyseRead(available, selected, emptyToNull(body));
+			phrases = parsePhrases(cached.get().payloadJson());
+		} else {
+			phrases = askOrFallback(inWindow, selected, cached, childId, watermark);
 		}
-		try {
-			ReponseIa reponse = guide.demander(BESOIN, List.of(new MessageIa("user", resume(inWindow, selected))));
-			AnalyseBody body = parse(reponse == null ? null : reponse.texte());
-			if (body == null || body.empty()) {
-				return new ChildAnalyseRead(available, selected, fallback(cached));
-			}
-			String payload = toJson(body);
-			cache.save(new StoredAnalyse(childId, selected, payload, watermark));
-			return new ChildAnalyseRead(available, selected, body);
-		} catch (RuntimeException ex) {
-			return new ChildAnalyseRead(available, selected, fallback(cached));
-		}
+		AnalyseBody body = buildBody(inWindow, phrases);
+		return new ChildAnalyseRead(available, selected, emptyToNull(body));
 	}
 
-	private static AnalyseBody fallback(Optional<StoredAnalyse> cached) {
-		if (cached.isEmpty()) {
-			return null;
+	private IaPhrases askOrFallback(
+			List<LectureEssai> inWindow,
+			String selected,
+			Optional<StoredAnalyse> cached,
+			long childId,
+			Instant watermark) {
+		try {
+			ReponseIa reponse = guide.demander(BESOIN, List.of(new MessageIa("user", resume(inWindow, selected))));
+			IaPhrases phrases = parsePhrases(reponse == null ? null : reponse.texte());
+			if (phrases.isEmpty()) {
+				return cached.map(row -> parsePhrases(row.payloadJson())).orElse(IaPhrases.EMPTY);
+			}
+			cache.save(new StoredAnalyse(childId, selected, toJson(phrases), watermark));
+			return phrases;
+		} catch (RuntimeException ex) {
+			return cached.map(row -> parsePhrases(row.payloadJson())).orElse(IaPhrases.EMPTY);
 		}
-		return emptyToNull(parse(cached.get().payloadJson()));
 	}
 
 	private static AnalyseBody emptyToNull(AnalyseBody body) {
@@ -211,64 +216,109 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 	}
 
 	private String resume(List<LectureEssai> essais, String window) {
-		Map<String, int[]> buckets = new LinkedHashMap<>();
+		StringBuilder sb = new StringBuilder();
+		sb.append("Fenêtre ").append(labelOf(window)).append(". Essais par matière et forme :\n");
+		for (AnalyseSubject subject : buildSubjects(essais, IaPhrases.EMPTY)) {
+			sb.append("- ").append(subject.subjectLabel()).append(" : ")
+					.append(subject.passedCount()).append(" réussites, ")
+					.append(subject.failedCount()).append(" échecs (")
+					.append(subject.successPercent()).append(" %)\n");
+			for (AnalyseFormStat form : subject.forms()) {
+				sb.append("  - ").append(form.formLabel()).append(" : ")
+						.append(form.passedCount()).append(" réussites, ")
+						.append(form.failedCount()).append(" échecs\n");
+			}
+		}
+		return sb.toString();
+	}
+
+	AnalyseBody buildBody(List<LectureEssai> essais, IaPhrases phrases) {
+		return new AnalyseBody(buildSubjects(essais, phrases));
+	}
+
+	private List<AnalyseSubject> buildSubjects(List<LectureEssai> essais, IaPhrases phrases) {
+		Map<String, Map<String, int[]>> bySubject = new LinkedHashMap<>();
 		for (LectureEssai essai : essais) {
-			String subject = essai.subjectLabel();
-			if (subject == null || subject.isBlank()) {
-				subject = "Matière inconnue";
-			}
-			String form = essai.formCode() == null ? "?" : essai.formCode();
-			String formLabel = forms.knownLabel(form);
-			if (formLabel == null) {
-				formLabel = form;
-			}
-			String key = subject + " / " + formLabel;
-			int[] counts = buckets.computeIfAbsent(key, ignored -> new int[2]);
+			String subject = subjectOf(essai);
+			String formLabel = formLabelOf(essai);
+			Map<String, int[]> forms = bySubject.computeIfAbsent(subject, ignored -> new LinkedHashMap<>());
+			int[] counts = forms.computeIfAbsent(formLabel, ignored -> new int[2]);
 			if (essai.passed()) {
 				counts[0]++;
 			} else {
 				counts[1]++;
 			}
 		}
-		StringBuilder sb = new StringBuilder();
-		sb.append("Fenêtre ").append(labelOf(window)).append(". Essais par matière et forme (réussis/ratés) :\n");
-		for (Map.Entry<String, int[]> entry : buckets.entrySet()) {
-			sb.append("- ")
-					.append(entry.getKey())
-					.append(": ")
-					.append(entry.getValue()[0])
-					.append("/")
-					.append(entry.getValue()[1])
-					.append('\n');
+		List<AnalyseSubject> out = new ArrayList<>();
+		for (Map.Entry<String, Map<String, int[]>> subjectEntry : bySubject.entrySet()) {
+			String label = subjectEntry.getKey();
+			List<AnalyseFormStat> formStats = new ArrayList<>();
+			int passed = 0;
+			int failed = 0;
+			for (Map.Entry<String, int[]> formEntry : subjectEntry.getValue().entrySet()) {
+				int formPassed = formEntry.getValue()[0];
+				int formFailed = formEntry.getValue()[1];
+				passed += formPassed;
+				failed += formFailed;
+				formStats.add(new AnalyseFormStat(formEntry.getKey(), formPassed, formFailed));
+			}
+			out.add(new AnalyseSubject(
+					label,
+					successPercent(passed, failed),
+					passed,
+					failed,
+					formStats,
+					phrases.strengthsFor(label),
+					phrases.weaknessesFor(label)));
 		}
-		return sb.toString();
+		return out;
 	}
 
-	static AnalyseBody parse(String texte) {
+	private String formLabelOf(LectureEssai essai) {
+		String form = essai.formCode() == null ? "?" : essai.formCode();
+		String label = forms.knownLabel(form);
+		return label == null ? form : label;
+	}
+
+	private static String subjectOf(LectureEssai essai) {
+		String subject = essai.subjectLabel();
+		if (subject == null || subject.isBlank()) {
+			return UNKNOWN_SUBJECT;
+		}
+		return subject;
+	}
+
+	static int successPercent(int passed, int failed) {
+		int total = passed + failed;
+		if (total <= 0) {
+			return 0;
+		}
+		return (int) Math.round(100.0 * passed / total);
+	}
+
+	static IaPhrases parsePhrases(String texte) {
 		if (texte == null || texte.isBlank()) {
-			return null;
+			return IaPhrases.EMPTY;
 		}
 		String trimmed = texte.trim();
 		int start = trimmed.indexOf('{');
 		int end = trimmed.lastIndexOf('}');
 		if (start < 0 || end <= start) {
-			return null;
+			return IaPhrases.EMPTY;
 		}
 		try {
 			JsonNode root = JSON.readTree(trimmed.substring(start, end + 1));
-			List<AnalysePoint> strengths = points(root.get("strengths"));
-			List<AnalysePoint> weaknesses = points(root.get("weaknesses"));
-			return new AnalyseBody(strengths, weaknesses);
+			return new IaPhrases(points(root.get("strengths")), points(root.get("weaknesses")));
 		} catch (Exception ex) {
-			return null;
+			return IaPhrases.EMPTY;
 		}
 	}
 
-	private static List<AnalysePoint> points(JsonNode node) {
+	private static List<TaggedPhrase> points(JsonNode node) {
 		if (node == null || !node.isArray()) {
 			return List.of();
 		}
-		List<AnalysePoint> out = new ArrayList<>();
+		List<TaggedPhrase> out = new ArrayList<>();
 		for (JsonNode item : node) {
 			if (item == null || !item.isObject()) {
 				continue;
@@ -281,7 +331,7 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 			if (subject != null && subject.isBlank()) {
 				subject = null;
 			}
-			out.add(new AnalysePoint(text, subject));
+			out.add(new TaggedPhrase(text, subject));
 		}
 		return out;
 	}
@@ -291,27 +341,60 @@ public class ReadChildAnalyseService implements ReadChildAnalyseUseCase {
 		return value == null || value.isNull() ? null : value.asText();
 	}
 
-	private static String toJson(AnalyseBody body) {
+	private static String toJson(IaPhrases phrases) {
 		try {
 			Map<String, Object> root = new LinkedHashMap<>();
-			root.put("strengths", body.strengths().stream()
-					.map(p -> Map.of(
-							"text", p.text(),
-							"subjectLabel", p.subjectLabel() == null ? "" : p.subjectLabel()))
-					.toList());
-			root.put("weaknesses", body.weaknesses().stream()
-					.map(p -> {
-						Map<String, String> m = new LinkedHashMap<>();
-						m.put("text", p.text());
-						if (p.subjectLabel() != null) {
-							m.put("subjectLabel", p.subjectLabel());
-						}
-						return m;
-					})
-					.toList());
+			root.put("strengths", phrases.strengths.stream().map(ReadChildAnalyseService::phraseMap).toList());
+			root.put("weaknesses", phrases.weaknesses.stream().map(ReadChildAnalyseService::phraseMap).toList());
 			return JSON.writeValueAsString(root);
 		} catch (Exception ex) {
 			return "{\"strengths\":[],\"weaknesses\":[]}";
+		}
+	}
+
+	private static Map<String, String> phraseMap(TaggedPhrase phrase) {
+		Map<String, String> map = new LinkedHashMap<>();
+		map.put("text", phrase.text());
+		if (phrase.subjectLabel() != null) {
+			map.put("subjectLabel", phrase.subjectLabel());
+		}
+		return map;
+	}
+
+	record TaggedPhrase(String text, String subjectLabel) {
+	}
+
+	static final class IaPhrases {
+		static final IaPhrases EMPTY = new IaPhrases(List.of(), List.of());
+
+		private final List<TaggedPhrase> strengths;
+		private final List<TaggedPhrase> weaknesses;
+
+		IaPhrases(List<TaggedPhrase> strengths, List<TaggedPhrase> weaknesses) {
+			this.strengths = strengths == null ? List.of() : List.copyOf(strengths);
+			this.weaknesses = weaknesses == null ? List.of() : List.copyOf(weaknesses);
+		}
+
+		boolean isEmpty() {
+			return strengths.isEmpty() && weaknesses.isEmpty();
+		}
+
+		List<AnalysePhrase> strengthsFor(String subject) {
+			return filter(strengths, subject);
+		}
+
+		List<AnalysePhrase> weaknessesFor(String subject) {
+			return filter(weaknesses, subject);
+		}
+
+		private static List<AnalysePhrase> filter(List<TaggedPhrase> source, String subject) {
+			List<AnalysePhrase> out = new ArrayList<>();
+			for (TaggedPhrase phrase : source) {
+				if (subject.equals(phrase.subjectLabel())) {
+					out.add(new AnalysePhrase(phrase.text()));
+				}
+			}
+			return out;
 		}
 	}
 }

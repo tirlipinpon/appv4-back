@@ -9,9 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,10 +24,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.appv4.auth.application.port.out.ActiveRolePort;
 import com.appv4.auth.application.port.out.AdminParentSuggestionPort;
 import com.appv4.auth.application.port.out.AdminParentSuggestionPort.ParentRow;
-import com.appv4.auth.application.port.out.AuthUserAccountPort;
-import com.appv4.auth.application.port.out.AuthUserAccountPort.SessionState;
 import com.appv4.auth.infrastructure.adapter.out.jwt.JjwtTokenAdapter;
 
+/**
+ * HTTP suggestions parents admin (BACK-63).
+ *
+ * <p>Ne pas {@code reset} les mocks partagés {@code ActiveRolePort} /
+ * {@code AuthUserAccountPort} : le filtre JWT des autres tests web en dépend.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -43,15 +47,17 @@ class AdminParentSuggestionControllerTest {
 	private ActiveRolePort activeRolePort;
 	@Autowired
 	private AdminParentSuggestionPort parents;
-	@Autowired
-	private AuthUserAccountPort accounts;
 
 	@BeforeEach
 	void setUp() {
-		reset(activeRolePort, parents, accounts);
-		when(accounts.findSessionState(anyLong())).thenReturn(Optional.of(new SessionState(true, 0)));
+		reset(parents);
 		when(activeRolePort.hasAdminRole(1L)).thenReturn(true);
 		when(activeRolePort.hasAdminRole(2L)).thenReturn(false);
+	}
+
+	@AfterEach
+	void restoreSharedAdminStub() {
+		when(activeRolePort.hasAdminRole(anyLong())).thenReturn(false);
 	}
 
 	@Test

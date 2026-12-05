@@ -24,4 +24,15 @@ public interface BackSchoolJpaRepository extends JpaRepository<BackSchoolEntity,
 	List<BackSchoolEntity> search(@Param("country") String country, @Param("pattern") String pattern,
 			@Param("afterId") long afterId, Pageable page);
 
+	@Query("select distinct school.country from BackSchoolEntity school order by school.country asc")
+	List<String> findDistinctCountries();
+
+	@Query("""
+			select school from BackSchoolEntity school
+			where lower(school.country) = lower(:country) and trim(school.postalCode) = :postalCode
+			order by school.name asc, school.id asc
+			""")
+	List<BackSchoolEntity> findByCountryAndPostalCode(@Param("country") String country,
+			@Param("postalCode") String postalCode);
+
 }

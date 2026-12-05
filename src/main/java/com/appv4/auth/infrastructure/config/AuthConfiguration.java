@@ -203,7 +203,8 @@ import com.appv4.configuration.CorsProperties;
 		CorsProperties.class,
 		AuthRateLimitProperties.class,
 		MailTransportProperties.class,
-		HttpClientProperties.class })
+		HttpClientProperties.class,
+		AddressValidationProperties.class })
 public class AuthConfiguration {
 
 	/**
@@ -934,9 +935,21 @@ public class AuthConfiguration {
 		return new ConnectedAccountService(authUserAccountPort, recoveryPromptUseCase);
 	}
 
+	/**
+	 * Validation d'adresse Google pour le sélecteur École (BACK-96). Sans clé : « indisponible ».
+	 */
 	@Bean
-	com.appv4.auth.application.service.SchoolCatalogSearchService schoolCatalogSearchService(SchoolCatalogPort catalog) {
-		return new com.appv4.auth.application.service.SchoolCatalogSearchService(catalog);
+	com.appv4.auth.application.port.out.AddressValidationPort addressValidationPort(
+			AddressValidationProperties properties,
+			RestClient.Builder restClientBuilder) {
+		return new com.appv4.auth.infrastructure.adapter.out.google.HttpGoogleAddressValidationAdapter(
+				properties, restClientBuilder);
+	}
+
+	@Bean
+	com.appv4.auth.application.service.SchoolCatalogSearchService schoolCatalogSearchService(SchoolCatalogPort catalog,
+			com.appv4.auth.application.port.out.AddressValidationPort addressValidation) {
+		return new com.appv4.auth.application.service.SchoolCatalogSearchService(catalog, addressValidation);
 	}
 
 	/**

@@ -30,6 +30,7 @@ import com.appv4.auth.application.port.out.RecoveryPromptPort;
 import com.appv4.auth.application.port.out.RecoveryPromptPort.RecoveryPromptState;
 import com.appv4.auth.application.port.out.ChildDailyMissionPort;
 import com.appv4.auth.application.port.out.ChildAvatarPort;
+import com.appv4.auth.application.port.out.ChildAnalyseCachePort;
 import com.appv4.auth.application.port.out.ChildProgressPort;
 import com.appv4.auth.application.port.out.ChildSubjectBoardPort;
 import com.appv4.auth.application.port.out.ChildQuestionAttemptPort;
@@ -120,6 +121,13 @@ public class TestProfileConfiguration {
 	@Bean
 	TeacherModerationPort teacherModerationPort() {
 		return mock(TeacherModerationPort.class);
+	}
+
+	/** Suggestions parents admin (BACK-63). Pas de Postgres dans les tests web. */
+	@Bean
+	com.appv4.auth.application.port.out.AdminParentSuggestionPort adminParentSuggestionPort() {
+		return mock(com.appv4.auth.application.port.out.AdminParentSuggestionPort.class,
+				withSettings().strictness(Strictness.LENIENT));
 	}
 
 	/** Bibliothèque des humeurs (BACK-68). Pas de Postgres dans les tests web. */
@@ -301,6 +309,12 @@ public class TestProfileConfiguration {
 		when(port.findByChildId(anyLong())).thenReturn(Optional.empty());
 		when(port.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 		return port;
+	}
+
+	/** Cache Analyse (BACK-39). Pas de Postgres dans les tests web. */
+	@Bean
+	ChildAnalyseCachePort childAnalyseCachePort() {
+		return mock(ChildAnalyseCachePort.class, withSettings().strictness(Strictness.LENIENT));
 	}
 
 	/** Connexions IA (BACK-84). Pas de Postgres dans les tests web. */

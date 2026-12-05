@@ -135,7 +135,13 @@ public class BesoinAdminController {
 
 	private static RouteResponse route(RouteBesoin route) {
 		return new RouteResponse(
-				route.code(), route.nom(), route.fournisseur(), route.modele(), route.actif(), route.consigne());
+				route.code(),
+				route.nom(),
+				route.fournisseur(),
+				route.modele(),
+				route.actif(),
+				route.consigne(),
+				route.avertissement());
 	}
 
 	private static UsageLineResponse ligne(LigneUsage ligne) {
@@ -175,7 +181,13 @@ public class BesoinAdminController {
 	}
 
 	public record RouteResponse(
-			String code, String label, String provider, String model, boolean active, String consigne) {
+			String code,
+			String label,
+			String provider,
+			String model,
+			boolean active,
+			String consigne,
+			String warning) {
 	}
 
 	public record RoutesResponse(List<RouteResponse> routes, List<String> providers) {

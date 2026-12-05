@@ -16,21 +16,25 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.appv4.ai.application.AppelEnregistre;
 import com.appv4.ai.application.BesoinIaException;
 import com.appv4.ai.application.CompletionIa;
+import com.appv4.ai.application.ConnexionModele;
 import com.appv4.ai.application.CumulJour;
 import com.appv4.ai.application.MessageIa;
 import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.UsageIa;
+import com.appv4.ai.application.port.out.ConnexionModelePort;
+import com.appv4.ai.application.port.out.ConnexionModelePort.Secrete;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
 import com.appv4.ai.application.port.out.RouteBesoinPort;
 import com.appv4.ai.application.port.out.UsageBesoinPort;
-import com.appv4.ai.application.AppelEnregistre;
 
 class DemanderBesoinServiceTest {
 
 	private final MemoryRoutes routes = new MemoryRoutes();
+	private final MemoryConnexions connexions = new MemoryConnexions();
 	private final MemoryUsage usage = new MemoryUsage();
 	private final StubFournisseur fournisseurA = new StubFournisseur("A");
 	private final StubFournisseur fournisseurB = new StubFournisseur("B");
@@ -43,8 +47,53 @@ class DemanderBesoinServiceTest {
 	}
 
 	@Test
-	void questionDraftPartSurLeFournisseurEtLeModeleDeSaRoute() {
+	void unAppelUtiliseLaCleDeLaConnexionDuMemeCouple() {
+		ouvrir("question-draft", "A", "M1", true, "cle-connexion");
+
+		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
+
+		assertThat(fournisseurA.cles).containsExactly("cle-connexion");
+		assertThat(fournisseurA.modeles).containsExactly("M1");
+	}
+
+	@Test
+	void deuxConnexionsDuMemeCouplePrennentLaPlusRecente() {
+		connexions.enregistrer("A", "M1", "ancienne");
+		connexions.enregistrer("A", "M1", "recente");
 		routes.enregistrer(route("question-draft", "A", "M1", true));
+
+		service.demander("question-draft", List.of());
+
+		assertThat(fournisseurA.cles).containsExactly("recente");
+	}
+
+	@Test
+	void unEssaiNonReussiNAppellePasEtNEcritPasDUsage() {
+		connexions.ratee("A", "M1", "cle");
+		routes.enregistrer(route("question-draft", "A", "M1", true));
+
+		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
+				.isInstanceOf(BesoinIaException.class)
+				.hasMessage(DemanderBesoinService.SANS_CONNEXION);
+		assertThat(fournisseurA.modeles).isEmpty();
+		assertThat(usage.appels()).isEmpty();
+		assertThat(routes.trouver("question-draft")).contains(route("question-draft", "A", "M1", true));
+	}
+
+	@Test
+	void sansConnexionPourLeCoupleLAppelEstRefuse() {
+		routes.enregistrer(route("question-draft", "A", "M1", true));
+
+		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
+				.isInstanceOf(BesoinIaException.class)
+				.hasMessage(DemanderBesoinService.SANS_CONNEXION);
+		assertThat(fournisseurA.modeles).isEmpty();
+		assertThat(usage.appels()).isEmpty();
+	}
+
+	@Test
+	void questionDraftPartSurLeFournisseurEtLeModeleDeSaRoute() {
+		ouvrir("question-draft", "A", "M1", true, "cle");
 
 		ReponseIa reponse = service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
 
@@ -57,9 +106,9 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void changerLaRouteEnvoieLAppelSuivantSansRejouerLePremier() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle-a");
 		service.demander("question-draft", List.of(new MessageIa("user", "un")));
-		routes.enregistrer(route("question-draft", "B", "M2", true));
+		ouvrir("question-draft", "B", "M2", true, "cle-b");
 
 		ReponseIa suivante = service.demander("question-draft", List.of(new MessageIa("user", "deux")));
 
@@ -67,6 +116,8 @@ class DemanderBesoinServiceTest {
 		assertThat(suivante.modele()).isEqualTo("M2");
 		assertThat(fournisseurA.modeles).containsExactly("M1");
 		assertThat(fournisseurB.modeles).containsExactly("M2");
+		assertThat(fournisseurA.cles).containsExactly("cle-a");
+		assertThat(fournisseurB.cles).containsExactly("cle-b");
 	}
 
 	@Test
@@ -81,6 +132,7 @@ class DemanderBesoinServiceTest {
 	@Test
 	void uneTableVidePrendLesRoutesDeDepart() {
 		RouteBesoin depart = new RouteBesoin("question-draft", "Proposer des questions", "A", "M1", true);
+		connexions.enregistrer("A", "M1", "cle");
 		service = service(List.of(depart), midi);
 
 		ReponseIa reponse = service.demander("question-draft", List.of());
@@ -91,7 +143,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unBesoinInactifNAppellePasLeFournisseur() {
-		routes.enregistrer(route("question-draft", "A", "M1", false));
+		ouvrir("question-draft", "A", "M1", false, "cle");
 
 		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
 				.isInstanceOf(BesoinIaException.class)
@@ -101,7 +153,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unFournisseurSansAdaptateurNInventePasDeReponse() {
-		routes.enregistrer(route("question-draft", "inconnu", "M1", true));
+		ouvrir("question-draft", "inconnu", "M1", true, "cle");
 
 		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
 				.isInstanceOf(BesoinIaException.class)
@@ -111,8 +163,8 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void answerAnalysisEtLearnerSupportChoisissentLeurPropreFournisseur() {
-		routes.enregistrer(route("answer-analysis", "B", "analyse", true));
-		routes.enregistrer(route("learner-support", "A", "soutien", true));
+		ouvrir("answer-analysis", "B", "analyse", true, "cle-b");
+		ouvrir("learner-support", "A", "soutien", true, "cle-a");
 
 		assertThat(service.demander("answer-analysis", List.of()).modele()).isEqualTo("analyse");
 		assertThat(service.demander("learner-support", List.of()).modele()).isEqualTo("soutien");
@@ -122,7 +174,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unAppelReussiCompteDouzeEtHuitSurLeJourUtc() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 		fournisseurA.usage = new UsageIa(12, 8);
 
 		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
@@ -140,7 +192,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unSecondAppelLeMemeJourAugmenteLaMemeLigne() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 		fournisseurA.usage = new UsageIa(12, 8);
 		service.demander("question-draft", List.of());
 		fournisseurA.usage = new UsageIa(5, 5);
@@ -153,12 +205,12 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unAutreModeleOuvreUneNouvelleLigneEtLaisseLAncienne() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle-a");
 		fournisseurA.usage = new UsageIa(12, 8);
 		service.demander("question-draft", List.of());
 		fournisseurA.usage = new UsageIa(5, 5);
 		service.demander("question-draft", List.of());
-		routes.enregistrer(route("question-draft", "B", "M2", true));
+		ouvrir("question-draft", "B", "M2", true, "cle-b");
 		fournisseurB.usage = new UsageIa(4, 4);
 		service.demander("question-draft", List.of());
 
@@ -171,7 +223,7 @@ class DemanderBesoinServiceTest {
 	void minuitEtDemiAParisEnHiverTombeSurLaVeilleUtc() {
 		Clock uneHeureMoinsLeQuart = Clock.fixed(Instant.parse("2026-11-23T23:30:00Z"), ZoneOffset.UTC);
 		service = service(List.of(), uneHeureMoinsLeQuart);
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 		fournisseurA.usage = new UsageIa(1, 1);
 
 		service.demander("question-draft", List.of());
@@ -181,7 +233,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void sansUsageLeCumulCompteLAppelEtZeroToken() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 
 		service.demander("question-draft", List.of());
 
@@ -193,12 +245,13 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void unFournisseurEnEchecCompteLAppelSansReponseInventee() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 		fournisseurA.echec = new BesoinIaException("panne");
 
 		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
 				.isInstanceOf(BesoinIaException.class)
 				.hasMessage("panne");
+		assertThat(routes.trouver("question-draft")).contains(route("question-draft", "A", "M1", true));
 		assertThat(usage.appels().get(0).statut()).isEqualTo(DemanderBesoinService.STATUT_ERREUR);
 		assertThat(usage.appels().get(0).tokensTotal()).isZero();
 		assertThat(usage.cumuls()).containsExactly(
@@ -207,7 +260,7 @@ class DemanderBesoinServiceTest {
 
 	@Test
 	void uneConsigneVideLaisseLesMessagesTelsQuels() {
-		routes.enregistrer(route("question-draft", "A", "M1", true));
+		ouvrir("question-draft", "A", "M1", true, "cle");
 
 		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
 
@@ -217,6 +270,7 @@ class DemanderBesoinServiceTest {
 	@Test
 	void laConsignePartEnPremierEtNEstPasStockeeDansLAppel() {
 		routes.enregistrer(new RouteBesoin("question-draft", "question-draft", "A", "M1", true, "Aide l'enfant."));
+		connexions.enregistrer("A", "M1", "cle");
 
 		service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
 
@@ -226,8 +280,14 @@ class DemanderBesoinServiceTest {
 		assertThat(usage.appels()).hasSize(1);
 	}
 
+	private void ouvrir(String code, String fournisseur, String modele, boolean actif, String cle) {
+		routes.enregistrer(route(code, fournisseur, modele, actif));
+		connexions.enregistrer(fournisseur, modele, cle);
+	}
+
 	private DemanderBesoinService service(List<RouteBesoin> depart, Clock clock) {
-		return new DemanderBesoinService(routes, List.of(fournisseurA, fournisseurB), depart, usage, clock);
+		return new DemanderBesoinService(
+				routes, connexions, List.of(fournisseurA, fournisseurB), depart, usage, clock);
 	}
 
 	private static RouteBesoin route(String code, String fournisseur, String modele, boolean actif) {
@@ -253,9 +313,78 @@ class DemanderBesoinServiceTest {
 		}
 	}
 
+	private static final class MemoryConnexions implements ConnexionModelePort {
+		private final Map<Long, Secrete> rows = new LinkedHashMap<>();
+		private long next = 1L;
+
+		@Override
+		public ConnexionModele enregistrer(String fournisseur, String modele, String cle) {
+			return poser(fournisseur, modele, cle, true);
+		}
+
+		private void ratee(String fournisseur, String modele, String cle) {
+			poser(fournisseur, modele, cle, false);
+		}
+
+		private ConnexionModele poser(String fournisseur, String modele, String cle, boolean essaiReussi) {
+			long id = next++;
+			rows.put(id, new Secrete(id, fournisseur, modele, cle, essaiReussi));
+			return new ConnexionModele(id, fournisseur, modele, essaiReussi, false, null);
+		}
+
+		@Override
+		public List<ConnexionModele> lister() {
+			return rows.values().stream()
+					.map(row -> new ConnexionModele(
+							row.id(), row.fournisseur(), row.modele(), row.essaiReussi(), false, null))
+					.toList();
+		}
+
+		@Override
+		public Optional<ConnexionModele> parModele(String modele) {
+			return Optional.empty();
+		}
+
+		@Override
+		public ConnexionModele remplacerCle(long id, String cle) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void supprimer(long id) {
+			rows.remove(id);
+		}
+
+		@Override
+		public ConnexionModele noterEssai(long id, boolean reussi, Instant quand) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public void definirDefaut(Long id) {
+		}
+
+		@Override
+		public Optional<Secrete> trouver(long id) {
+			return Optional.ofNullable(rows.get(id));
+		}
+
+		@Override
+		public Optional<Secrete> trouverParCouple(String fournisseur, String modele) {
+			Secrete derniere = null;
+			for (Secrete row : rows.values()) {
+				if (row.fournisseur().equals(fournisseur) && row.modele().equals(modele)) {
+					derniere = row;
+				}
+			}
+			return Optional.ofNullable(derniere);
+		}
+	}
+
 	private static final class StubFournisseur implements FournisseurIaPort {
 		private final String code;
 		private final List<String> modeles = new ArrayList<>();
+		private final List<String> cles = new ArrayList<>();
 		private final List<List<MessageIa>> messages = new ArrayList<>();
 		private UsageIa usage;
 		private RuntimeException echec;
@@ -271,7 +400,13 @@ class DemanderBesoinServiceTest {
 
 		@Override
 		public CompletionIa completer(String modele, List<MessageIa> messages) {
+			return completer(modele, messages, "");
+		}
+
+		@Override
+		public CompletionIa completer(String modele, List<MessageIa> messages, String cle) {
 			modeles.add(modele);
+			cles.add(cle);
 			this.messages.add(List.copyOf(messages));
 			if (echec != null) {
 				throw echec;

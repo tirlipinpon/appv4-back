@@ -203,7 +203,8 @@ import com.appv4.configuration.CorsProperties;
 		CorsProperties.class,
 		AuthRateLimitProperties.class,
 		MailTransportProperties.class,
-		HttpClientProperties.class })
+		HttpClientProperties.class,
+		AddressValidationProperties.class })
 public class AuthConfiguration {
 
 	/**
@@ -860,6 +861,32 @@ public class AuthConfiguration {
 				clock);
 	}
 
+	/**
+	 * Analyse forces / faiblesses (BACK-39).
+	 *
+	 * <p><b>Business :</b> parent et professeur lisent un résumé IA sur une fenêtre d'essais.
+	 * <p><b>Technique :</b> cache + besoin {@code child-strengths-weaknesses}.
+	 * <p><b>Métier / flow :</b> controllers insights → ce bean.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.ReadChildAnalyseUseCase readChildAnalyseUseCase(
+			ChildPort childPort,
+			com.appv4.auth.application.port.out.ChildQuestionAttemptPort attempts,
+			com.appv4.auth.application.port.out.ChildAnalyseCachePort childAnalyseCachePort,
+			com.appv4.ai.application.port.in.DemanderBesoinUseCase demanderBesoinUseCase,
+			TeacherStudentsUseCase teacherStudentsUseCase,
+			com.appv4.auth.application.service.question.QuestionFormRegistry questionFormRegistry,
+			java.time.Clock clock) {
+		return new com.appv4.auth.application.service.ReadChildAnalyseService(
+				childPort,
+				attempts,
+				childAnalyseCachePort,
+				demanderBesoinUseCase,
+				teacherStudentsUseCase,
+				questionFormRegistry,
+				clock);
+	}
+
 	@Bean
 	TeacherModerationUseCase teacherModerationUseCase(
 			ActiveRolePort activeRolePort,
@@ -868,6 +895,21 @@ public class AuthConfiguration {
 			AuthUserAccountPort authUserAccountPort) {
 		return new TeacherModerationService(
 				activeRolePort, teacherModerationPort, teacherApprovedMailPort, authUserAccountPort);
+	}
+
+	/**
+	 * Autocomplétion parent admin (BACK-63).
+	 *
+	 * <p><b>Business :</b> l'admin retrouve un parent par nom affiché.
+	 * <p><b>Technique :</b> pliage casse/accents + limite 20.
+	 * <p><b>Métier / flow :</b> {@code GET /api/int/admin/parents/suggestions} → ce bean.
+	 */
+	@Bean
+	com.appv4.auth.application.port.in.SuggestAdminParentsUseCase suggestAdminParentsUseCase(
+			ActiveRolePort activeRolePort,
+			com.appv4.auth.application.port.out.AdminParentSuggestionPort adminParentSuggestionPort) {
+		return new com.appv4.auth.application.service.SuggestAdminParentsService(
+				activeRolePort, adminParentSuggestionPort);
 	}
 
 	/**
@@ -893,9 +935,21 @@ public class AuthConfiguration {
 		return new ConnectedAccountService(authUserAccountPort, recoveryPromptUseCase);
 	}
 
+	/**
+	 * Validation d'adresse Google pour le sélecteur École (BACK-96). Sans clé : « indisponible ».
+	 */
 	@Bean
-	com.appv4.auth.application.service.SchoolCatalogSearchService schoolCatalogSearchService(SchoolCatalogPort catalog) {
-		return new com.appv4.auth.application.service.SchoolCatalogSearchService(catalog);
+	com.appv4.auth.application.port.out.AddressValidationPort addressValidationPort(
+			AddressValidationProperties properties,
+			RestClient.Builder restClientBuilder) {
+		return new com.appv4.auth.infrastructure.adapter.out.google.HttpGoogleAddressValidationAdapter(
+				properties, restClientBuilder);
+	}
+
+	@Bean
+	com.appv4.auth.application.service.SchoolCatalogSearchService schoolCatalogSearchService(SchoolCatalogPort catalog,
+			com.appv4.auth.application.port.out.AddressValidationPort addressValidation) {
+		return new com.appv4.auth.application.service.SchoolCatalogSearchService(catalog, addressValidation);
 	}
 
 	/**

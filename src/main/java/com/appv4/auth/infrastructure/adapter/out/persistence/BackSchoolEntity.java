@@ -77,4 +77,14 @@ public class BackSchoolEntity {
 	public String getPostalCode() {
 		return postalCode;
 	}
+
+	/** Rue et numéro de l'annuaire, affichés pour départager deux écoles au même nom. */
+	public String getStreet() {
+		return street;
+	}
+
+	/** Commune de l'annuaire, comparée à la ville de l'adresse validée. */
+	public String getCity() {
+		return city;
+	}
 }

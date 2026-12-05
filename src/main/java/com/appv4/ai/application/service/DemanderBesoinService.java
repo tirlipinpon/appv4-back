@@ -17,27 +17,31 @@ import com.appv4.ai.application.MessageIa;
 import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.UsageIa;
 import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
+import com.appv4.ai.application.port.out.ConnexionModelePort;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
 import com.appv4.ai.application.port.out.RouteBesoinPort;
 import com.appv4.ai.application.port.out.UsageBesoinPort;
 
 /**
- * Route un besoin vers le modèle configuré (BACK-30).
+ * Route un besoin vers le modèle configuré (BACK-30, BACK-90).
  *
- * <p><b>Business :</b> changer le modèle ne rejoue pas l'appel précédent. Un besoin inactif ne part pas.
+ * <p><b>Business :</b> l'appel part avec la clé de la connexion du même fournisseur et modèle.
+ * Changer le modèle ne rejoue pas l'appel précédent. Un besoin inactif ne part pas.
  * <p><b>Technique :</b> si aucune route n'est encore là, les routes de départ sont posées une fois.
- * <p><b>Métier / flow :</b> port in → route → adaptateur → cumul du jour UTC.
+ * <p><b>Métier / flow :</b> port in → route → connexion → adaptateur → cumul du jour UTC.
  */
 public class DemanderBesoinService implements DemanderBesoinUseCase {
 
 	static final String ABSENT = "Ce besoin n'a pas de modèle.";
 	static final String INACTIF = "Ce besoin est inactif.";
 	static final String SANS_ADAPTATEUR = "Ce fournisseur n'a pas d'adaptateur.";
+	static final String SANS_CONNEXION = "Aucune connexion pour ce fournisseur et ce modèle.";
 	static final String STATUT_OK = "ok";
 	static final String STATUT_ERREUR = "erreur";
 
 	private final RouteBesoinPort routes;
+	private final ConnexionModelePort connexions;
 	private final Map<String, FournisseurIaPort> fournisseurs;
 	private final List<RouteBesoin> depart;
 	private final UsageBesoinPort usage;
@@ -45,11 +49,13 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 
 	public DemanderBesoinService(
 			RouteBesoinPort routes,
+			ConnexionModelePort connexions,
 			List<FournisseurIaPort> fournisseurs,
 			List<RouteBesoin> depart,
 			UsageBesoinPort usage,
 			Clock clock) {
 		this.routes = routes;
+		this.connexions = connexions;
 		this.fournisseurs = fournisseurs.stream()
 				.collect(Collectors.toMap(FournisseurIaPort::code, Function.identity()));
 		this.depart = List.copyOf(depart);
@@ -69,9 +75,14 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 		if (fournisseur == null) {
 			throw new BesoinIaException(SANS_ADAPTATEUR);
 		}
+		String cle = connexions.trouverParCouple(route.fournisseur(), route.modele())
+				.filter(ConnexionModelePort.Secrete::essaiReussi)
+				.map(ConnexionModelePort.Secrete::cle)
+				.filter(text -> text != null && !text.isBlank())
+				.orElseThrow(() -> new BesoinIaException(SANS_CONNEXION));
 		long debut = clock.millis();
 		try {
-			CompletionIa completion = fournisseur.completer(route.modele(), avecConsigne(route, messages));
+			CompletionIa completion = fournisseur.completer(route.modele(), avecConsigne(route, messages), cle);
 			noter(route, completion.usage(), true, STATUT_OK, debut);
 			return new ReponseIa(route.fournisseur(), route.modele(), completion.texte(), completion.usage());
 		} catch (RuntimeException ex) {

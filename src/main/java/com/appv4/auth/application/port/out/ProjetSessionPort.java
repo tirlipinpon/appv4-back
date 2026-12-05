@@ -1,5 +1,6 @@
 package com.appv4.auth.application.port.out;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -52,6 +53,7 @@ public interface ProjetSessionPort {
 		private String packProposition = "";
 		private String stopPhrase = "";
 		private boolean validated;
+		private Instant createdAt;
 
 		public Session(long id, long childId, String state, String step, String question, String attendu) {
 			this.id = id;
@@ -286,6 +288,27 @@ public interface ProjetSessionPort {
 
 		public void validated(boolean validated) {
 			this.validated = validated;
+		}
+
+		public Instant createdAt() {
+			return createdAt;
+		}
+
+		public void createdAt(Instant createdAt) {
+			this.createdAt = createdAt;
+		}
+
+		/**
+		 * Idée à montrer au parent : celle du résumé si elle est gardée, sinon celle déjà dite.
+		 */
+		public String shownIdea() {
+			if (packIdea != null && !packIdea.isBlank()) {
+				return packIdea;
+			}
+			if (idea != null && !idea.isBlank()) {
+				return idea;
+			}
+			return null;
 		}
 	}
 }

@@ -1,5 +1,6 @@
 package com.appv4.auth.application.port.in;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -35,7 +36,9 @@ public interface MenerProjetUseCase {
 			Pack pack,
 			String notice,
 			List<String> images,
-			List<String> messages) {
+			List<String> messages,
+			Instant createdAt,
+			String idea) {
 	}
 
 	record Clos(
@@ -45,7 +48,9 @@ public interface MenerProjetUseCase {
 			List<String> images,
 			List<String> messages,
 			String stopPhrase,
-			boolean validated) {
+			boolean validated,
+			Instant createdAt,
+			String idea) {
 	}
 
 	record Pack(

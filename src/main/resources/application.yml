@@ -71,12 +71,17 @@ appv4:
       # Return URL HTTPS enregistrée chez Apple (form_post, issue #33)
       callback-uri: ${APPLE_CALLBACK_URI:}
       # allowed-return-uri-prefixes: défaut localhost:4200/4201 (voir AppleOAuthProperties)
+  # Google Address Validation (BACK-96, ADR 0032) — clé hors git ; vide = voie adresse « indisponible »
+  address-validation:
+    api-key: ${APPV4_GOOGLE_ADDRESS_VALIDATION_API_KEY:}
   # Modèles IA (BACK-30) — la clé reste hors du dépôt
   ai:
     fournisseur: openai
     modele: ${APPV4_AI_MODEL:depart}
     openai-base-url: ${APPV4_OPENAI_BASE_URL:https://api.openai.com/v1}
     openai-api-key: ${APPV4_OPENAI_API_KEY:}
+    deepseek-base-url: ${APPV4_DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    deepseek-api-key: ${APPV4_DEEPSEEK_API_KEY:}
     openrouter-url: https://openrouter.ai/api/v1/models
     models-dev-url: https://models.dev/api.json
     artificial-analysis-url: https://artificialanalysis.ai/api/v2/language/models/free

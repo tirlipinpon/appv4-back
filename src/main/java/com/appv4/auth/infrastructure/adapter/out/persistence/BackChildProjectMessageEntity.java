@@ -46,6 +46,10 @@ public class BackChildProjectMessageEntity {
 		return entity;
 	}
 
+	String role() {
+		return role;
+	}
+
 	String body() {
 		return body;
 	}

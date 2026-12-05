@@ -71,6 +71,9 @@ appv4:
       # Return URL HTTPS enregistrée chez Apple (form_post, issue #33)
       callback-uri: ${APPLE_CALLBACK_URI:}
       # allowed-return-uri-prefixes: défaut localhost:4200/4201 (voir AppleOAuthProperties)
+  # Google Address Validation (BACK-96, ADR 0032) — clé hors git ; vide = voie adresse « indisponible »
+  address-validation:
+    api-key: ${APPV4_GOOGLE_ADDRESS_VALIDATION_API_KEY:}
   # Modèles IA (BACK-30) — la clé reste hors du dépôt
   ai:
     fournisseur: openai

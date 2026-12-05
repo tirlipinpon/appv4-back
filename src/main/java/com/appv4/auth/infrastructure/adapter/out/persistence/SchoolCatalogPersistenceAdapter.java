@@ -51,14 +51,26 @@ public class SchoolCatalogPersistenceAdapter implements SchoolCatalogPort {
 				.map(SchoolCatalogPersistenceAdapter::toCatalog).toList();
 	}
 
+	@Override
+	public List<String> countries() {
+		return schoolRepository.findDistinctCountries();
+	}
+
+	@Override
+	public List<CatalogSchool> findByPostalCode(String country, String postalCode) {
+		return schoolRepository.findByCountryAndPostalCode(country, postalCode).stream()
+				.map(SchoolCatalogPersistenceAdapter::toCatalog).toList();
+	}
+
 	private static CatalogSchool toCatalog(BackSchoolEntity school) {
-		String postal = school.getPostalCode() == null ? "" : school.getPostalCode();
 		return new CatalogSchool(
 				school.getId(),
 				school.getName(),
 				school.getCountry(),
 				school.getTeachingTypes(),
-				postal);
+				school.getPostalCode(),
+				school.getStreet(),
+				school.getCity());
 	}
 
 }

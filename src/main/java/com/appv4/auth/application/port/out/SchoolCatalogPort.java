@@ -30,6 +30,27 @@ public interface SchoolCatalogPort {
 				.sorted(java.util.Comparator.comparingLong(CatalogSchool::id)).limit(limit).toList();
 	}
 
+	/**
+	 * Pays présents sur au moins une ligne de l'annuaire, triés par nom (BACK-96).
+	 *
+	 * <p><b>Business :</b> le sélecteur ne propose pas un pays sans aucune école.
+	 * <p><b>Technique :</b> {@code distinct country} de {@code back_schools} ; vide si l'annuaire est vide.
+	 */
+	default List<String> countries() {
+		return list().stream().map(CatalogSchool::country).distinct().sorted().toList();
+	}
+
+	/**
+	 * Écoles d'un pays qui partagent un code postal, pour le rapprochement par adresse (BACK-96).
+	 *
+	 * <p><b>Technique :</b> pays comparé sans casse, code postal exact après trim. Le filtre ville + rue
+	 * reste au service : le code postal suffit à borner la lecture.
+	 */
+	default List<CatalogSchool> findByPostalCode(String country, String postalCode) {
+		return list().stream().filter(school -> school.country().equalsIgnoreCase(country))
+				.filter(school -> school.postalCode().trim().equals(postalCode)).toList();
+	}
+
 
 	/**
 	 * @param id            identifiant stable, le même que {@code back_schools.id}
@@ -37,11 +58,21 @@ public interface SchoolCatalogPort {
 	 * @param country       pays, par exemple Belgique
 	 * @param teachingTypes types d'enseignement recopiés du fichier, une seule chaîne
 	 * @param postalCode    code postal de l'annuaire, vide si le référentiel n'en a pas
+	 * @param street        rue et numéro tels que l'annuaire les écrit, vide si absents
+	 * @param city          commune de l'annuaire, vide si absente
 	 */
-	record CatalogSchool(long id, String name, String country, String teachingTypes, String postalCode) {
+	record CatalogSchool(long id, String name, String country, String teachingTypes, String postalCode,
+			String street, String city) {
 
 		public CatalogSchool {
 			postalCode = postalCode == null ? "" : postalCode;
+			street = street == null ? "" : street;
+			city = city == null ? "" : city;
+		}
+
+		/** Rue et commune absentes : l'appelant ne les fournit pas. */
+		public CatalogSchool(long id, String name, String country, String teachingTypes, String postalCode) {
+			this(id, name, country, teachingTypes, postalCode, "", "");
 		}
 
 		/** Code postal absent : l'appelant ne le fournit pas. */

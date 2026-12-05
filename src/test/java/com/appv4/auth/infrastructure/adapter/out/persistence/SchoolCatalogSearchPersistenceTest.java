@@ -43,7 +43,9 @@ class SchoolCatalogSearchPersistenceTest {
 			jdbc.update("insert into back_schools (name, country, teaching_types) values (?, 'France', 'Primaire')",
 					"École " + marker + " " + i);
 		}
-		var search = new com.appv4.auth.application.service.SchoolCatalogSearchService(adapter);
+		var search = new com.appv4.auth.application.service.SchoolCatalogSearchService(adapter, (region, lines) -> {
+			throw new AssertionError("la recherche par nom n'appelle pas Google");
+		});
 		var first = search.search("parent", "FRANCE", "ecole " + marker, 0, 40);
 		assertThat(first.schools()).hasSize(40);
 		assertThat(first.nextCursor()).isNotNull();
@@ -56,5 +58,23 @@ class SchoolCatalogSearchPersistenceTest {
 		assertThat(search.search("teacher", "France", marker, 0, 999).schools()).hasSize(40);
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> search.search("admin", "", "", 0, 40))
 				.isInstanceOf(com.appv4.auth.application.exception.AuthDomainException.class);
+	}
+
+	@Test
+	void countriesAreDistinctAndAddressMatchReadsStreetPostalCodeAndCity() {
+		String marker = "Pays " + UUID.randomUUID();
+		String insert = "insert into back_schools (name, country, teaching_types, street, postal_code, city)"
+				+ " values (?, ?, 'Primaire ordinaire', ?, ?, ?)";
+		jdbc.update(insert, "Ecole Nouvelle " + marker, marker, "Rue de l'Hôtel des Monnaies 128B", "1060",
+				"Saint-Gilles");
+		jdbc.update(insert, "Ecole du Parvis " + marker, marker, "Parvis de la Trinité 5", "1060", "Saint-Gilles");
+
+		assertThat(adapter.countries()).containsOnlyOnce(marker).isSorted();
+
+		var rows = adapter.findByPostalCode(marker.toUpperCase(java.util.Locale.ROOT), "1060");
+		assertThat(rows).extracting(row -> row.street())
+				.containsExactlyInAnyOrder("Parvis de la Trinité 5", "Rue de l'Hôtel des Monnaies 128B");
+		assertThat(rows).extracting(row -> row.city()).containsOnly("Saint-Gilles");
+		assertThat(adapter.findByPostalCode(marker, "1180")).isEmpty();
 	}
 }

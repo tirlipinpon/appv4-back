@@ -86,4 +86,11 @@ appv4:
     models-dev-url: https://models.dev/api.json
     artificial-analysis-url: https://artificialanalysis.ai/api/v2/language/models/free
     artificial-analysis-key: ${APPV4_ARTIFICIAL_ANALYSIS_API_KEY:}
+    acc-base-url: ${APPV4_ACC_BASE_URL:}
+    acc-app-key: ${APPV4_ACC_APP_KEY:appv4}
+    acc-supabase-url: ${APPV4_ACC_SUPABASE_URL:}
+    acc-anon-key: ${APPV4_ACC_ANON_KEY:}
+    acc-email: ${APPV4_ACC_EMAIL:}
+    acc-password: ${APPV4_ACC_PASSWORD:}
+    acc-max-tokens: ${APPV4_ACC_MAX_TOKENS:8192}
 

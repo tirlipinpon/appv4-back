@@ -19,10 +19,13 @@ import com.appv4.ai.application.ChangementBesoin;
 import com.appv4.ai.application.CumulJour;
 import com.appv4.ai.application.LectureBesoins;
 import com.appv4.ai.application.LectureUsage;
+import com.appv4.ai.application.LienBesoin;
 import com.appv4.ai.application.LigneUsage;
+import com.appv4.ai.application.ModeleCentre;
 import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
 import com.appv4.ai.application.port.out.ChangementEnregistre;
 import com.appv4.ai.application.port.out.ConnexionModelePort;
+import com.appv4.ai.application.port.out.ControlCenterPort;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.HistoriqueBesoinPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
@@ -53,6 +56,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 	static final String SANS_ESSAI = "Cette connexion n'a pas d'essai réussi.";
 	static final String INCONNU = "Ce besoin est inconnu.";
 	static final String COMPTE_INCONNU = "Ce compte est introuvable.";
+	static final String MODELE_CENTRE_INCONNU = "Ce modèle n'est pas dans le catalogue Control Center.";
 
 	private static final Pattern CODE = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final ZoneId BRUSSELS = ZoneId.of("Europe/Brussels");
@@ -68,6 +72,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 	private final Map<String, FournisseurIaPort> fournisseurs;
 	private final List<RouteBesoin> depart;
 	private final Clock clock;
+	private final ControlCenterPort centre;
 
 	public ReglerBesoinService(
 			ActiveRolePort roles,
@@ -79,6 +84,20 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 			List<FournisseurIaPort> fournisseurs,
 			List<RouteBesoin> depart,
 			Clock clock) {
+		this(roles, comptes, routes, historique, usage, connexions, fournisseurs, depart, clock, null);
+	}
+
+	public ReglerBesoinService(
+			ActiveRolePort roles,
+			AuthUserAccountPort comptes,
+			RouteBesoinPort routes,
+			HistoriqueBesoinPort historique,
+			UsageBesoinPort usage,
+			ConnexionModelePort connexions,
+			List<FournisseurIaPort> fournisseurs,
+			List<RouteBesoin> depart,
+			Clock clock,
+			ControlCenterPort centre) {
 		this.roles = roles;
 		this.comptes = comptes;
 		this.routes = routes;
@@ -89,6 +108,7 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 				.collect(Collectors.toMap(FournisseurIaPort::code, Function.identity()));
 		this.depart = List.copyOf(depart);
 		this.clock = clock;
+		this.centre = centre;
 	}
 
 	@Override
@@ -96,9 +116,20 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 		exigerAdmin(callerId);
 		poserLeDepartSiVide();
 		BesoinsProjet.assurer(routes, depart);
-		RepliBesoin.reparer(routes, connexions.lister());
+		if (centre == null || !centre.actif()) {
+			RepliBesoin.reparer(routes, connexions.lister());
+			List<String> maisons = fournisseurs.keySet().stream().sorted().toList();
+			return new LectureBesoins(routes.toutes(), maisons);
+		}
+		centre.assurerApplication();
+		List<RouteBesoin> besoins = routes.toutes();
+		List<LienBesoin> liens = new ArrayList<>();
+		for (RouteBesoin besoin : besoins) {
+			centre.declarer(besoin.code(), besoin.nom());
+			centre.lien(besoin.code()).ifPresent(liens::add);
+		}
 		List<String> maisons = fournisseurs.keySet().stream().sorted().toList();
-		return new LectureBesoins(routes.toutes(), maisons);
+		return new LectureBesoins(besoins, maisons, centre.modeles(), List.copyOf(liens));
 	}
 
 	@Override
@@ -122,12 +153,20 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 
 	@Override
 	public RouteBesoin creer(long callerId, String code, String nom, String fournisseur, String modele) {
+		return creer(callerId, code, nom, fournisseur, modele, null);
+	}
+
+	@Override
+	public RouteBesoin creer(long callerId, String code, String nom, String fournisseur, String modele, String modelId) {
 		exigerAdmin(callerId);
 		poserLeDepartSiVide();
 		String crochet = code == null ? "" : code.trim();
 		String titre = nom == null ? "" : nom.trim();
 		String maison = fournisseur == null ? "" : fournisseur.trim();
 		String nomModele = modele == null ? "" : modele.trim();
+		if (centre != null && centre.actif()) {
+			return creerParCentre(callerId, crochet, titre, modelId);
+		}
 		if (titre.isEmpty()) {
 			throw new BesoinIaException(NOM_VIDE);
 		}
@@ -158,8 +197,16 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 
 	@Override
 	public RouteBesoin changer(long callerId, String code, String fournisseur, String modele) {
+		return changer(callerId, code, fournisseur, modele, null);
+	}
+
+	@Override
+	public RouteBesoin changer(long callerId, String code, String fournisseur, String modele, String modelId) {
 		exigerAdmin(callerId);
 		poserLeDepartSiVide();
+		if (centre != null && centre.actif()) {
+			return changerParCentre(callerId, code, modelId);
+		}
 		RouteBesoin actuel = exigerRoute(code);
 		String maison = fournisseur == null ? "" : fournisseur.trim();
 		String nomModele = modele == null ? "" : modele.trim();
@@ -268,6 +315,63 @@ public class ReglerBesoinService implements ReglerBesoinUseCase {
 
 	private RouteBesoin exigerRoute(String code) {
 		return routes.trouver(code).orElseThrow(() -> new BesoinIaException(INCONNU, BesoinIaException.Code.NOT_FOUND));
+	}
+
+	private RouteBesoin creerParCentre(long callerId, String crochet, String titre, String modelId) {
+		if (titre.isEmpty()) {
+			throw new BesoinIaException(NOM_VIDE);
+		}
+		if (crochet.isEmpty()) {
+			throw new BesoinIaException(CODE_VIDE);
+		}
+		if (!CODE.matcher(crochet).matches() || crochet.length() > 64) {
+			throw new BesoinIaException(CODE_INVALIDE);
+		}
+		if (titre.length() > 120) {
+			throw new BesoinIaException(NOM_TROP_LONG);
+		}
+		if (routes.trouver(crochet).isPresent()) {
+			throw new BesoinIaException(CODE_PRIS);
+		}
+		ModeleCentre choisi = modeleCentre(modelId);
+		centre.assurerApplication();
+		centre.declarer(crochet, titre);
+		centre.choisir(crochet, choisi.id());
+		RouteBesoin route = new RouteBesoin(crochet, titre, choisi.providerKey(), choisi.modelKey(), true);
+		routes.enregistrer(route);
+		noterChangement(callerId, route, "", "", choisi.providerKey(), choisi.modelKey());
+		return route;
+	}
+
+	private RouteBesoin changerParCentre(long callerId, String code, String modelId) {
+		RouteBesoin actuel = exigerRoute(code);
+		ModeleCentre choisi = modeleCentre(modelId);
+		centre.assurerApplication();
+		centre.declarer(actuel.code(), actuel.nom());
+		centre.choisir(actuel.code(), choisi.id());
+		RouteBesoin suivant = new RouteBesoin(
+				actuel.code(),
+				actuel.nom(),
+				choisi.providerKey(),
+				choisi.modelKey(),
+				actuel.actif(),
+				actuel.consigne(),
+				null);
+		routes.enregistrer(suivant);
+		noterChangement(
+				callerId, suivant, actuel.fournisseur(), actuel.modele(), choisi.providerKey(), choisi.modelKey());
+		return suivant;
+	}
+
+	private ModeleCentre modeleCentre(String modelId) {
+		String id = modelId == null ? "" : modelId.trim();
+		if (id.isEmpty()) {
+			throw new BesoinIaException(MODELE_VIDE);
+		}
+		return centre.modeles().stream()
+				.filter(modele -> id.equals(modele.id()))
+				.findFirst()
+				.orElseThrow(() -> new BesoinIaException(MODELE_CENTRE_INCONNU));
 	}
 
 	private void exigerEssai(String maison, String modele) {

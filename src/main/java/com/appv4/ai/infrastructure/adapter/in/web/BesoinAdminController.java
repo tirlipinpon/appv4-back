@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.appv4.ai.application.BesoinIaException;
 import com.appv4.ai.application.ChangementBesoin;
 import com.appv4.ai.application.LectureBesoins;
+import com.appv4.ai.application.LienBesoin;
 import com.appv4.ai.application.LectureUsage;
 import com.appv4.ai.application.LigneUsage;
 import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
@@ -53,8 +54,9 @@ public class BesoinAdminController {
 	public ResponseEntity<RoutesResponse> list(@AuthenticationPrincipal AuthenticatedUser principal) {
 		LectureBesoins lu = besoins.lire(CurrentAuth.require(principal).userId());
 		return ResponseEntity.ok(new RoutesResponse(
-				lu.besoins().stream().map(BesoinAdminController::route).toList(),
-				lu.fournisseurs()));
+				lu.besoins().stream().map(route -> route(route, lu)).toList(),
+				lu.fournisseurs(),
+				lu.modeles().stream().map(BesoinAdminController::modele).toList()));
 	}
 
 	@PostMapping("/routes")
@@ -67,8 +69,9 @@ public class BesoinAdminController {
 				request.code(),
 				request.label(),
 				request.provider(),
-				request.model());
-		return ResponseEntity.ok(route(cree));
+				request.model(),
+				request.modelId());
+		return ResponseEntity.ok(route(cree, null));
 	}
 
 	@PutMapping("/routes/{taskCode}")
@@ -81,8 +84,9 @@ public class BesoinAdminController {
 				CurrentAuth.require(principal).userId(),
 				taskCode,
 				request.provider(),
-				request.model());
-		return ResponseEntity.ok(route(suivi));
+				request.model(),
+				request.modelId());
+		return ResponseEntity.ok(route(suivi, null));
 	}
 
 	@PutMapping("/routes/{taskCode}/active")
@@ -95,7 +99,7 @@ public class BesoinAdminController {
 			throw new BesoinIaException("Le statut est absent.");
 		}
 		RouteBesoin suivi = besoins.activer(CurrentAuth.require(principal).userId(), taskCode, request.active());
-		return ResponseEntity.ok(route(suivi));
+		return ResponseEntity.ok(route(suivi, null));
 	}
 
 	@PutMapping("/routes/{taskCode}/consigne")
@@ -108,7 +112,7 @@ public class BesoinAdminController {
 				CurrentAuth.require(principal).userId(),
 				taskCode,
 				request.consigne());
-		return ResponseEntity.ok(route(suivi));
+		return ResponseEntity.ok(route(suivi, null));
 	}
 
 	@GetMapping("/usage")
@@ -133,7 +137,10 @@ public class BesoinAdminController {
 		return ResponseEntity.ok(new ChangesResponse(lignes));
 	}
 
-	private static RouteResponse route(RouteBesoin route) {
+	private static RouteResponse route(RouteBesoin route, LectureBesoins lu) {
+		LienBesoin lien = lu == null
+				? null
+				: lu.liens().stream().filter(item -> route.code().equals(item.code())).findFirst().orElse(null);
 		return new RouteResponse(
 				route.code(),
 				route.nom(),
@@ -141,7 +148,14 @@ public class BesoinAdminController {
 				route.modele(),
 				route.actif(),
 				route.consigne(),
-				route.avertissement());
+				route.avertissement(),
+				lien == null ? null : lien.modelId(),
+				lien == null ? null : lien.provider(),
+				lien == null ? null : lien.model());
+	}
+
+	private static ModeleCentreResponse modele(com.appv4.ai.application.ModeleCentre modele) {
+		return new ModeleCentreResponse(modele.id(), modele.providerKey(), modele.modelKey(), modele.displayName());
 	}
 
 	private static UsageLineResponse ligne(LigneUsage ligne) {
@@ -168,10 +182,10 @@ public class BesoinAdminController {
 				changement.nouveauModele());
 	}
 
-	public record CreateRouteRequest(String code, String label, String provider, String model) {
+	public record CreateRouteRequest(String code, String label, String provider, String model, String modelId) {
 	}
 
-	public record ChangeRouteRequest(String provider, String model) {
+	public record ChangeRouteRequest(String provider, String model, String modelId) {
 	}
 
 	public record ActiveRouteRequest(Boolean active) {
@@ -187,10 +201,16 @@ public class BesoinAdminController {
 			String model,
 			boolean active,
 			String consigne,
-			String warning) {
+			String warning,
+			String linkedModelId,
+			String linkedProvider,
+			String linkedModel) {
 	}
 
-	public record RoutesResponse(List<RouteResponse> routes, List<String> providers) {
+	public record ModeleCentreResponse(String id, String provider, String model, String label) {
+	}
+
+	public record RoutesResponse(List<RouteResponse> routes, List<String> providers, List<ModeleCentreResponse> models) {
 	}
 
 	public record UsageLineResponse(

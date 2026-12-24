@@ -17,7 +17,10 @@ import com.appv4.ai.application.MessageIa;
 import com.appv4.ai.application.ReponseIa;
 import com.appv4.ai.application.UsageIa;
 import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
+import com.appv4.ai.application.ExecutionCentre;
+import com.appv4.ai.application.LienBesoin;
 import com.appv4.ai.application.port.out.ConnexionModelePort;
+import com.appv4.ai.application.port.out.ControlCenterPort;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
 import com.appv4.ai.application.port.out.RouteBesoinPort;
@@ -37,6 +40,7 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 	static final String INACTIF = "Ce besoin est inactif.";
 	static final String SANS_ADAPTATEUR = "Ce fournisseur n'a pas d'adaptateur.";
 	static final String SANS_CONNEXION = "Aucune connexion pour ce fournisseur et ce modèle.";
+	static final String SANS_MODELE_CENTRE = "Ce besoin n'a pas de modèle dans Control Center.";
 	static final String STATUT_OK = "ok";
 	static final String STATUT_ERREUR = "erreur";
 
@@ -46,6 +50,7 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 	private final List<RouteBesoin> depart;
 	private final UsageBesoinPort usage;
 	private final Clock clock;
+	private final ControlCenterPort centre;
 
 	public DemanderBesoinService(
 			RouteBesoinPort routes,
@@ -54,6 +59,17 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 			List<RouteBesoin> depart,
 			UsageBesoinPort usage,
 			Clock clock) {
+		this(routes, connexions, fournisseurs, depart, usage, clock, null);
+	}
+
+	public DemanderBesoinService(
+			RouteBesoinPort routes,
+			ConnexionModelePort connexions,
+			List<FournisseurIaPort> fournisseurs,
+			List<RouteBesoin> depart,
+			UsageBesoinPort usage,
+			Clock clock,
+			ControlCenterPort centre) {
 		this.routes = routes;
 		this.connexions = connexions;
 		this.fournisseurs = fournisseurs.stream()
@@ -61,6 +77,7 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 		this.depart = List.copyOf(depart);
 		this.usage = usage;
 		this.clock = clock;
+		this.centre = centre;
 	}
 
 	@Override
@@ -70,6 +87,9 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 		RouteBesoin route = routes.trouver(codeBesoin).orElseThrow(() -> new BesoinIaException(ABSENT));
 		if (!route.actif()) {
 			throw new BesoinIaException(INACTIF);
+		}
+		if (centre != null && centre.actif()) {
+			return demanderParCentre(route, messages);
 		}
 		FournisseurIaPort fournisseur = fournisseurs.get(route.fournisseur());
 		if (fournisseur == null) {
@@ -91,6 +111,34 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 		}
 	}
 
+	private ReponseIa demanderParCentre(RouteBesoin route, List<MessageIa> messages) {
+		centre.assurerApplication();
+		centre.declarer(route.code(), route.nom());
+		LienBesoin lien = centre.lien(route.code()).filter(LienBesoin::configured).orElse(null);
+		if (lien == null) {
+			throw new BesoinIaException(SANS_MODELE_CENTRE);
+		}
+		long debut = clock.millis();
+		try {
+			ExecutionCentre execution = centre.executer(
+					route.code(),
+					route.code() + "-" + clock.millis() + "-" + java.util.UUID.randomUUID(),
+					avecConsigne(route, messages));
+			String fournisseur = lien.provider().isBlank() ? route.fournisseur() : lien.provider();
+			String modele = execution.modelActual() == null || execution.modelActual().isBlank()
+					? lien.model()
+					: execution.modelActual();
+			UsageIa usageIa = execution.tokensInput() == null && execution.tokensOutput() == null
+					? null
+					: new UsageIa(execution.tokensInput(), execution.tokensOutput());
+			noter(route, fournisseur, modele, usageIa, true, STATUT_OK, debut);
+			return new ReponseIa(fournisseur, modele, execution.texte(), usageIa);
+		} catch (RuntimeException ex) {
+			noter(route, lien.provider(), lien.model(), null, false, STATUT_ERREUR, debut);
+			throw ex;
+		}
+	}
+
 	private static List<MessageIa> avecConsigne(RouteBesoin route, List<MessageIa> messages) {
 		String consigne = route.consigne() == null ? "" : route.consigne().trim();
 		if (consigne.isEmpty()) {
@@ -103,13 +151,24 @@ public class DemanderBesoinService implements DemanderBesoinUseCase {
 	}
 
 	private void noter(RouteBesoin route, UsageIa usageIa, boolean signale, String statut, long debut) {
+		noter(route, route.fournisseur(), route.modele(), usageIa, signale, statut, debut);
+	}
+
+	private void noter(
+			RouteBesoin route,
+			String fournisseur,
+			String modele,
+			UsageIa usageIa,
+			boolean signale,
+			String statut,
+			long debut) {
 		int prompt = usageIa == null || usageIa.tokensPrompt() == null ? 0 : usageIa.tokensPrompt();
 		int reponse = usageIa == null || usageIa.tokensReponse() == null ? 0 : usageIa.tokensReponse();
 		Instant instant = clock.instant();
 		usage.noter(new AppelEnregistre(
 				route.code(),
-				route.fournisseur(),
-				route.modele(),
+				fournisseur,
+				modele,
 				LocalDate.ofInstant(instant, ZoneOffset.UTC),
 				prompt,
 				reponse,

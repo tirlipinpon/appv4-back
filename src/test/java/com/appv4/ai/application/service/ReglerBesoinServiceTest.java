@@ -22,9 +22,14 @@ import org.junit.jupiter.api.Test;
 
 import com.appv4.ai.application.BesoinIaException;
 import com.appv4.ai.application.CumulJour;
+import com.appv4.ai.application.ExecutionCentre;
 import com.appv4.ai.application.LectureBesoins;
 import com.appv4.ai.application.LectureUsage;
 import com.appv4.ai.application.ConnexionModele;
+import com.appv4.ai.application.LienBesoin;
+import com.appv4.ai.application.MessageIa;
+import com.appv4.ai.application.ModeleCentre;
+import com.appv4.ai.application.port.out.ControlCenterPort;
 import com.appv4.ai.application.port.out.ChangementEnregistre;
 import com.appv4.ai.application.port.out.ConnexionModelePort;
 import com.appv4.ai.application.port.out.ConnexionModelePort.Secrete;
@@ -65,6 +70,59 @@ class ReglerBesoinServiceTest {
 				List.of(openai),
 				List.of(new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true)),
 				Clock.fixed(PARIS_MINUIT_TRENTE, ZoneOffset.UTC));
+	}
+
+	@Test
+	void laLectureControlCenterDeclareLeBesoinSansEffacerLaConsigne() {
+		connexions.reussie("openai", "mini");
+		routes.enregistrer(new RouteBesoin(
+				"question-draft", "Proposer des questions", "openai", "mini", true, "Aide l'enfant."));
+		CentreMemoire centre = new CentreMemoire();
+		service = new ReglerBesoinService(
+				roles,
+				comptes,
+				routes,
+				historique,
+				usage,
+				connexions,
+				List.of(openai),
+				List.of(),
+				Clock.fixed(PARIS_MINUIT_TRENTE, ZoneOffset.UTC),
+				centre);
+
+		LectureBesoins lu = service.lire(1L);
+
+		assertThat(lu.modeles()).extracting(ModeleCentre::modelKey).containsExactly("deepseek-flash");
+		assertThat(routes.trouver("question-draft").orElseThrow().consigne()).isEqualTo("Aide l'enfant.");
+		assertThat(connexions.lister()).hasSize(1);
+		assertThat(centre.declares).contains("question-draft");
+	}
+
+	@Test
+	void changerParControlCenterGardeLaConsigneEtLHistorique() {
+		connexions.reussie("openai", "mini");
+		routes.enregistrer(new RouteBesoin(
+				"question-draft", "Proposer des questions", "openai", "mini", true, "Aide l'enfant."));
+		CentreMemoire centre = new CentreMemoire();
+		service = new ReglerBesoinService(
+				roles,
+				comptes,
+				routes,
+				historique,
+				usage,
+				connexions,
+				List.of(openai),
+				List.of(),
+				Clock.fixed(PARIS_MINUIT_TRENTE, ZoneOffset.UTC),
+				centre);
+
+		RouteBesoin suivi = service.changer(1L, "question-draft", "", "", "m1");
+
+		assertThat(suivi.consigne()).isEqualTo("Aide l'enfant.");
+		assertThat(suivi.modele()).isEqualTo("deepseek-flash");
+		assertThat(connexions.lister()).hasSize(1);
+		assertThat(historique.tous()).hasSize(1);
+		assertThat(centre.choix).containsExactly("question-draft:m1");
 	}
 
 	@Test
@@ -329,6 +387,45 @@ class ReglerBesoinServiceTest {
 
 		@Override
 		public void definirDefaut(Long id) {
+		}
+	}
+
+	private static final class CentreMemoire implements ControlCenterPort {
+		private final List<String> declares = new ArrayList<>();
+		private final List<String> choix = new ArrayList<>();
+
+		@Override
+		public boolean actif() {
+			return true;
+		}
+
+		@Override
+		public void assurerApplication() {
+		}
+
+		@Override
+		public void declarer(String code, String label) {
+			declares.add(code);
+		}
+
+		@Override
+		public List<ModeleCentre> modeles() {
+			return List.of(new ModeleCentre("m1", "deepseek", "deepseek-flash", "DeepSeek Flash"));
+		}
+
+		@Override
+		public Optional<LienBesoin> lien(String code) {
+			return Optional.of(new LienBesoin(code, "", "", "", false));
+		}
+
+		@Override
+		public void choisir(String code, String modelId) {
+			choix.add(code + ":" + modelId);
+		}
+
+		@Override
+		public ExecutionCentre executer(String code, String requestId, List<MessageIa> messages) {
+			throw new UnsupportedOperationException();
 		}
 	}
 

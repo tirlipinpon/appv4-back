@@ -21,9 +21,13 @@ public interface ReglerBesoinUseCase {
 
 	RouteBesoin creer(long callerId, String code, String nom, String fournisseur, String modele);
 
+	RouteBesoin creer(long callerId, String code, String nom, String fournisseur, String modele, String modelId);
+
 	RouteBesoin enregistrerConsigne(long callerId, String code, String consigne);
 
 	RouteBesoin changer(long callerId, String code, String fournisseur, String modele);
+
+	RouteBesoin changer(long callerId, String code, String fournisseur, String modele, String modelId);
 
 	RouteBesoin activer(long callerId, String code, boolean actif);
 

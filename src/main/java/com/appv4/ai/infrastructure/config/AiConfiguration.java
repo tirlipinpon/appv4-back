@@ -17,6 +17,7 @@ import com.appv4.ai.application.port.in.ConnexionModeleUseCase;
 import com.appv4.ai.application.port.in.DemanderBesoinUseCase;
 import com.appv4.ai.application.port.in.LireCatalogueUseCase;
 import com.appv4.ai.application.port.in.ReglerBesoinUseCase;
+import com.appv4.ai.application.port.out.ControlCenterPort;
 import com.appv4.ai.application.port.out.FournisseurIaPort;
 import com.appv4.ai.application.port.out.HistoriqueBesoinPort;
 import com.appv4.ai.application.port.out.RouteBesoin;
@@ -26,6 +27,7 @@ import com.appv4.ai.application.service.ConnexionModeleService;
 import com.appv4.ai.application.service.DemanderBesoinService;
 import com.appv4.ai.application.service.LireCatalogueService;
 import com.appv4.ai.application.service.ReglerBesoinService;
+import com.appv4.ai.infrastructure.adapter.out.controlcenter.ControlCenterAdapter;
 import com.appv4.ai.infrastructure.adapter.out.openai.OpenAiFournisseurAdapter;
 import com.appv4.ai.infrastructure.adapter.out.persistence.BackAiCallJpaRepository;
 import com.appv4.ai.infrastructure.adapter.out.persistence.BackAiConnectionJpaRepository;
@@ -80,6 +82,30 @@ public class AiConfiguration {
 	}
 
 	@Bean
+	ControlCenterPort controlCenterPort(AiProperties properties) {
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(5));
+		factory.setReadTimeout(Duration.ofSeconds(90));
+		String base = properties.getAccBaseUrl() == null ? "" : properties.getAccBaseUrl().trim();
+		String supabase = properties.getAccSupabaseUrl() == null ? "" : properties.getAccSupabaseUrl().trim();
+		RestClient api = RestClient.builder().baseUrl(base.isEmpty() ? "http://127.0.0.1" : base).requestFactory(factory).build();
+		RestClient auth = RestClient.builder()
+				.baseUrl(supabase.isEmpty() ? "http://127.0.0.1" : supabase)
+				.requestFactory(factory)
+				.build();
+		return new ControlCenterAdapter(
+				base,
+				properties.getAccAppKey(),
+				supabase,
+				properties.getAccAnonKey(),
+				properties.getAccEmail(),
+				properties.getAccPassword(),
+				properties.getAccMaxTokens(),
+				api,
+				auth);
+	}
+
+	@Bean
 	@Profile("!test")
 	DemanderBesoinUseCase demanderBesoinUseCase(
 			RouteBesoinPort routes,
@@ -87,14 +113,16 @@ public class AiConfiguration {
 			List<FournisseurIaPort> fournisseurs,
 			AiProperties properties,
 			UsageBesoinPort usage,
-			Clock clock) {
+			Clock clock,
+			ControlCenterPort centre) {
 		return new DemanderBesoinService(
 				routes,
 				new ConnexionModelePersistenceAdapter(connexions),
 				fournisseurs,
 				properties.depart(),
 				usage,
-				clock);
+				clock,
+				centre);
 	}
 
 	@Bean
@@ -137,7 +165,8 @@ public class AiConfiguration {
 			BackAiConnectionJpaRepository connexions,
 			List<FournisseurIaPort> fournisseurs,
 			AiProperties properties,
-			Clock clock) {
+			Clock clock,
+			ControlCenterPort centre) {
 		RouteBesoinPort routePort = new RouteBesoinPersistenceAdapter(routes);
 		HistoriqueBesoinPort historique = new HistoriqueBesoinPersistenceAdapter(changements);
 		return new ReglerBesoinService(
@@ -149,7 +178,8 @@ public class AiConfiguration {
 				new ConnexionModelePersistenceAdapter(connexions),
 				fournisseurs,
 				properties.depart(),
-				clock);
+				clock,
+				centre);
 	}
 
 	@Bean
@@ -186,6 +216,13 @@ public class AiConfiguration {
 		private String modelsDevUrl = "https://models.dev/api.json";
 		private String artificialAnalysisUrl = "https://artificialanalysis.ai/api/v2/language/models/free";
 		private String artificialAnalysisKey = "";
+		private String accBaseUrl = "";
+		private String accAppKey = "appv4";
+		private String accSupabaseUrl = "";
+		private String accAnonKey = "";
+		private String accEmail = "";
+		private String accPassword = "";
+		private int accMaxTokens = 8192;
 
 		public List<RouteBesoin> depart() {
 			return List.of(
@@ -272,6 +309,62 @@ public class AiConfiguration {
 
 		public void setArtificialAnalysisKey(String artificialAnalysisKey) {
 			this.artificialAnalysisKey = artificialAnalysisKey;
+		}
+
+		public String getAccBaseUrl() {
+			return accBaseUrl;
+		}
+
+		public void setAccBaseUrl(String accBaseUrl) {
+			this.accBaseUrl = accBaseUrl;
+		}
+
+		public String getAccAppKey() {
+			return accAppKey;
+		}
+
+		public void setAccAppKey(String accAppKey) {
+			this.accAppKey = accAppKey;
+		}
+
+		public String getAccSupabaseUrl() {
+			return accSupabaseUrl;
+		}
+
+		public void setAccSupabaseUrl(String accSupabaseUrl) {
+			this.accSupabaseUrl = accSupabaseUrl;
+		}
+
+		public String getAccAnonKey() {
+			return accAnonKey;
+		}
+
+		public void setAccAnonKey(String accAnonKey) {
+			this.accAnonKey = accAnonKey;
+		}
+
+		public String getAccEmail() {
+			return accEmail;
+		}
+
+		public void setAccEmail(String accEmail) {
+			this.accEmail = accEmail;
+		}
+
+		public String getAccPassword() {
+			return accPassword;
+		}
+
+		public void setAccPassword(String accPassword) {
+			this.accPassword = accPassword;
+		}
+
+		public int getAccMaxTokens() {
+			return accMaxTokens;
+		}
+
+		public void setAccMaxTokens(int accMaxTokens) {
+			this.accMaxTokens = accMaxTokens;
 		}
 	}
 }

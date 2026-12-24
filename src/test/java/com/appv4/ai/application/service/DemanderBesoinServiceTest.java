@@ -19,6 +19,10 @@ import org.junit.jupiter.api.Test;
 import com.appv4.ai.application.AppelEnregistre;
 import com.appv4.ai.application.BesoinIaException;
 import com.appv4.ai.application.CompletionIa;
+import com.appv4.ai.application.ExecutionCentre;
+import com.appv4.ai.application.LienBesoin;
+import com.appv4.ai.application.ModeleCentre;
+import com.appv4.ai.application.port.out.ControlCenterPort;
 import com.appv4.ai.application.ConnexionModele;
 import com.appv4.ai.application.CumulJour;
 import com.appv4.ai.application.MessageIa;
@@ -268,6 +272,41 @@ class DemanderBesoinServiceTest {
 	}
 
 	@Test
+	void unAppelControlCenterGardeLeBesoinEtNoteLeModeleReel() {
+		routes.enregistrer(new RouteBesoin("question-draft", "Proposer des questions", "openai", "depart", true, "Aide."));
+		CentreMemoire centre = new CentreMemoire();
+		service = new DemanderBesoinService(
+				routes, connexions, List.of(fournisseurA, fournisseurB), List.of(), usage, midi, centre);
+
+		var reponse = service.demander("question-draft", List.of(new MessageIa("user", "bonjour")));
+
+		assertThat(fournisseurA.modeles).isEmpty();
+		assertThat(reponse.modele()).isEqualTo("deepseek-flash");
+		assertThat(reponse.texte()).isEqualTo("réponse centre");
+		assertThat(routes.trouver("question-draft").orElseThrow().consigne()).isEqualTo("Aide.");
+		assertThat(centre.messages.get(0)).containsExactly(
+				new MessageIa("system", "Aide."),
+				new MessageIa("user", "bonjour"));
+		assertThat(usage.appels().get(0).modele()).isEqualTo("deepseek-flash");
+	}
+
+	@Test
+	void sansModeleControlCenterLAppelNePartPasEtLaConnexionReste() {
+		ouvrir("question-draft", "A", "M1", true, "cle-connexion");
+		CentreMemoire centre = new CentreMemoire();
+		centre.configure = false;
+		service = new DemanderBesoinService(
+				routes, connexions, List.of(fournisseurA, fournisseurB), List.of(), usage, midi, centre);
+
+		assertThatThrownBy(() -> service.demander("question-draft", List.of()))
+				.isInstanceOf(BesoinIaException.class)
+				.hasMessage(DemanderBesoinService.SANS_MODELE_CENTRE);
+		assertThat(fournisseurA.cles).isEmpty();
+		assertThat(connexions.lister()).hasSize(1);
+		assertThat(usage.appels()).isEmpty();
+	}
+
+	@Test
 	void laConsignePartEnPremierEtNEstPasStockeeDansLAppel() {
 		routes.enregistrer(new RouteBesoin("question-draft", "question-draft", "A", "M1", true, "Aide l'enfant."));
 		connexions.enregistrer("A", "M1", "cle");
@@ -292,6 +331,44 @@ class DemanderBesoinServiceTest {
 
 	private static RouteBesoin route(String code, String fournisseur, String modele, boolean actif) {
 		return new RouteBesoin(code, code, fournisseur, modele, actif);
+	}
+
+	private static final class CentreMemoire implements ControlCenterPort {
+		private boolean configure = true;
+		private final List<List<MessageIa>> messages = new ArrayList<>();
+
+		@Override
+		public boolean actif() {
+			return true;
+		}
+
+		@Override
+		public void assurerApplication() {
+		}
+
+		@Override
+		public void declarer(String code, String label) {
+		}
+
+		@Override
+		public List<ModeleCentre> modeles() {
+			return List.of(new ModeleCentre("m1", "deepseek", "deepseek-flash", "DeepSeek Flash"));
+		}
+
+		@Override
+		public Optional<LienBesoin> lien(String code) {
+			return Optional.of(new LienBesoin(code, "m1", "deepseek", "deepseek-flash", configure));
+		}
+
+		@Override
+		public void choisir(String code, String modelId) {
+		}
+
+		@Override
+		public ExecutionCentre executer(String code, String requestId, List<MessageIa> envoi) {
+			messages.add(List.copyOf(envoi));
+			return new ExecutionCentre("deepseek", "deepseek-flash", "réponse centre", 3, 2);
+		}
 	}
 
 	private static final class MemoryRoutes implements RouteBesoinPort {
